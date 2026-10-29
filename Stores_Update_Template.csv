@@ -1,0 +1,9 @@
+Item Code,Item Description,Category,UOM,Dynamic 6M MAC (ERP Calculated),Actual MAC (Stores Input),Lead Time Days (Stores Input),Current Physical Stock,Stores Remarks
+RM-STL-304,Stainless Steel Sheet 304 (1.5mm),Raw Material,Sheet,150.00,150,15,110,Stores to review Actual MAC & LT
+HDW-HNG-SLM,Soft-Close Hydraulic Hinge 3D,Hardware,Pairs,410.00,420,30,350,Stores to review Actual MAC & LT
+PKG-BOX-5PLY,Corrugated Carton Box 5-Ply (Large),Packaging,Nos,950.00,1000,10,650,Stores to review Actual MAC & LT
+CHM-ADH-PUR,PUR Edgebanding Adhesive Glue,Consumables,Kg,81.67,80,45,95,Stores to review Actual MAC & LT
+HDW-CHL-TELES,Telescopic Drawer Channel 20 Inch,Hardware,Sets,260.00,260,20,420,Stores to review Actual MAC & LT
+RM-ALU-PROF,Aluminum Profile Handle G-Type (3m),Raw Material,Bars,200.00,200,25,160,Stores to review Actual MAC & LT
+CNS-BLD-CRB,Carbide Saw Blade 300mm,Consumables,Nos,12.00,12,60,8,Stores to review Actual MAC & LT
+PKG-STR-ROLL,Stretch Wrap Film Roll (500mm),Packaging,Roll,60.00,60,7,85,Stores to review Actual MAC & LT

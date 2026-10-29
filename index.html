@@ -1,0 +1,1900 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ERP Auto Reorder & Material Requisition (MR) System</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <!-- SheetJS (xlsx) for Excel upload and export -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <!-- Supabase JS Client for PostgreSQL Cloud Sync -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#eef2ff',
+              100: '#e0e7ff',
+              500: '#6366f1',
+              600: '#4f46e5',
+              700: '#4338ca',
+              800: '#3730a3',
+              900: '#312e81',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+    body { font-family: 'Inter', sans-serif; }
+    .badge-critical { background-color: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; }
+    .badge-warning { background-color: #fef3c7; color: #b45309; border: 1px solid #fde68a; }
+    .badge-healthy { background-color: #dcfce7; color: #15803d; border: 1px solid #bbf7d0; }
+    .badge-neutral { background-color: #f1f5f9; color: #475569; border: 1px solid #e2e8f0; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col">
+
+  <!-- Header / Navigation -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-40 shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex justify-between items-center h-16">
+      <div class="flex items-center space-x-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-brand-600 to-indigo-500 flex items-center justify-center text-white shadow-md shadow-brand-500/20">
+          <i data-lucide="boxes" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h1 class="text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2">
+            ERP Inventory Auto-Reorder & MR Engine
+            <span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 border border-indigo-200">v2.4 Production</span>
+          </h1>
+          <p class="text-xs text-slate-500">Autonomous Requisition Planning • Dynamic Consumption vs Stores Actual MAC</p>
+        </div>
+      </div>
+      <div class="flex items-center space-x-2.5">
+        <button onclick="openSupabaseModal()" id="btnSupabaseStatus" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 transition shadow-xs">
+          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+          <span>Supabase Cloud (eaghclpnofetupxkblir)</span>
+        </button>
+        <button onclick="downloadStoresTemplate()" class="inline-flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg shadow-sm hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-brand-500 transition">
+          <i data-lucide="download" class="w-4 h-4 text-slate-500"></i>
+          Stores Template
+        </button>
+        <label class="cursor-pointer inline-flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg shadow-sm hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-brand-500 transition">
+          <i data-lucide="upload" class="w-4 h-4 text-indigo-600"></i>
+          Import Excel
+          <input type="file" id="excelFileInput" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleExcelUpload(event)">
+        </label>
+        <button onclick="runAutoMRBatch()" class="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-white bg-brand-600 rounded-lg shadow-sm hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500 transition">
+          <i data-lucide="play" class="w-4 h-4"></i>
+          Run Auto MR
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Formula Bar Banner -->
+  <div class="bg-indigo-900 text-indigo-100 px-4 py-2.5 text-xs shadow-inner">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-y-2">
+      <div class="flex items-center gap-2 font-medium">
+        <i data-lucide="calculator" class="w-4 h-4 text-indigo-300"></i>
+        <span class="text-white font-semibold">Active ERP Reorder Parameters:</span>
+        <span class="hidden md:inline">|</span>
+        <span class="bg-indigo-800/80 px-2 py-0.5 rounded text-indigo-200">LTD = Actual MAC × (LT / 30)</span>
+        <span>•</span>
+        <span class="bg-indigo-800/80 px-2 py-0.5 rounded text-indigo-200">SS = Actual MAC</span>
+        <span>•</span>
+        <span class="bg-indigo-800/80 px-2 py-0.5 rounded text-indigo-200">ROL = LTD + SS</span>
+        <span>•</span>
+        <span class="bg-indigo-800/80 px-2 py-0.5 rounded text-indigo-200">ROQ = Actual MAC</span>
+        <span>•</span>
+        <span class="bg-indigo-800/80 px-2 py-0.5 rounded text-indigo-200">Frequency = 1 Month</span>
+      </div>
+      <div class="text-indigo-300 flex items-center gap-3">
+        <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> Auto-Sync: Active</span>
+        <span>Last ERP Run: <span id="lastSyncTime" class="font-mono text-white">Just now</span></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Container -->
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex-1 w-full space-y-6">
+
+    <!-- KPI Summary Cards -->
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="bg-white rounded-xl p-5 border border-slate-200 shadow-sm hover:shadow-md transition">
+        <div class="flex justify-between items-start">
+          <div>
+            <p class="text-xs font-medium uppercase tracking-wider text-slate-500">Active SKUs</p>
+            <h3 class="text-2xl font-bold text-slate-900 mt-1" id="statTotalItems">0</h3>
+          </div>
+          <div class="p-2.5 rounded-lg bg-blue-50 text-blue-600">
+            <i data-lucide="package" class="w-5 h-5"></i>
+          </div>
+        </div>
+        <p class="text-xs text-slate-500 mt-3 flex items-center gap-1">
+          <span class="text-blue-600 font-semibold" id="statCategories">0 Categories</span> across Stores
+        </p>
+      </div>
+
+      <div class="bg-white rounded-xl p-5 border border-slate-200 shadow-sm hover:shadow-md transition">
+        <div class="flex justify-between items-start">
+          <div>
+            <p class="text-xs font-medium uppercase tracking-wider text-slate-500">Critical / Stock ≤ ROL</p>
+            <h3 class="text-2xl font-bold text-rose-600 mt-1" id="statReorderCount">0</h3>
+          </div>
+          <div class="p-2.5 rounded-lg bg-rose-50 text-rose-600">
+            <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+          </div>
+        </div>
+        <p class="text-xs text-rose-600 mt-3 font-medium flex items-center gap-1">
+          <i data-lucide="arrow-down-right" class="w-3.5 h-3.5"></i>
+          Requires Auto MR Generation Now
+        </p>
+      </div>
+
+      <div class="bg-white rounded-xl p-5 border border-slate-200 shadow-sm hover:shadow-md transition">
+        <div class="flex justify-between items-start">
+          <div>
+            <p class="text-xs font-medium uppercase tracking-wider text-slate-500">MAC Variance Alerts</p>
+            <h3 class="text-2xl font-bold text-amber-600 mt-1" id="statVarianceCount">0</h3>
+          </div>
+          <div class="p-2.5 rounded-lg bg-amber-50 text-amber-600">
+            <i data-lucide="git-compare" class="w-5 h-5"></i>
+          </div>
+        </div>
+        <p class="text-xs text-slate-500 mt-3">
+          Deviation &gt; 25% between Dynamic & Actual MAC
+        </p>
+      </div>
+
+      <div class="bg-white rounded-xl p-5 border border-slate-200 shadow-sm hover:shadow-md transition">
+        <div class="flex justify-between items-start">
+          <div>
+            <p class="text-xs font-medium uppercase tracking-wider text-slate-500">Generated Auto MRs</p>
+            <h3 class="text-2xl font-bold text-indigo-600 mt-1" id="statMRCount">0</h3>
+          </div>
+          <div class="p-2.5 rounded-lg bg-indigo-50 text-indigo-600">
+            <i data-lucide="file-check-2" class="w-5 h-5"></i>
+          </div>
+        </div>
+        <p class="text-xs text-slate-500 mt-3 flex items-center justify-between">
+          <span>Pending Procurement: <strong class="text-slate-700" id="statPendingMR">0</strong></span>
+          <button onclick="switchTab('mr-tab')" class="text-indigo-600 hover:underline font-medium text-xs">View MRs →</button>
+        </p>
+      </div>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <div class="border-b border-slate-200 bg-white rounded-t-xl px-4 flex justify-between items-center">
+      <div class="flex space-x-6">
+        <button id="btnTabInventory" onclick="switchTab('inventory-tab')" class="py-4 text-sm font-semibold border-b-2 border-brand-600 text-brand-600 flex items-center gap-2">
+          <i data-lucide="table" class="w-4 h-4"></i>
+          Inventory Reorder Master Table
+          <span class="px-2 py-0.5 text-xs rounded-full bg-slate-100 text-slate-600" id="badgeItemCount">0</span>
+        </button>
+        <button id="btnTabMR" onclick="switchTab('mr-tab')" class="py-4 text-sm font-medium border-b-2 border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300 flex items-center gap-2">
+          <i data-lucide="shopping-cart" class="w-4 h-4"></i>
+          Auto Material Requisitions (MR)
+          <span class="px-2 py-0.5 text-xs rounded-full bg-indigo-100 text-indigo-700" id="badgeMRCount">0</span>
+        </button>
+        <button id="btnTabERP" onclick="switchTab('erp-tab')" class="py-4 text-sm font-medium border-b-2 border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300 flex items-center gap-2">
+          <i data-lucide="database" class="w-4 h-4"></i>
+          ERP Integration Architecture & SQL
+        </button>
+      </div>
+      <div class="py-2 text-xs text-slate-500 flex items-center gap-2">
+        <span class="inline-block w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+        Stores Manual Input Override Priority: <strong>Enabled</strong>
+      </div>
+    </div>
+
+    <!-- TAB 1: Inventory Master Table -->
+    <div id="inventory-tab" class="space-y-4">
+
+      <!-- Table Toolbar -->
+      <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col md:flex-row justify-between items-center gap-4">
+        <div class="flex items-center gap-3 w-full md:w-auto">
+          <div class="relative w-full md:w-80">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-3"></i>
+            <input type="text" id="searchInput" oninput="filterTable()" placeholder="Search Item Code, Name, Category..." class="w-full pl-9 pr-4 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500">
+          </div>
+          <select id="filterCategory" onchange="filterTable()" class="text-sm border border-slate-300 rounded-lg px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-brand-500">
+            <option value="ALL">All Categories</option>
+          </select>
+          <select id="filterStockStatus" onchange="filterTable()" class="text-sm border border-slate-300 rounded-lg px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-brand-500">
+            <option value="ALL">All Stock Levels</option>
+            <option value="CRITICAL">Critical (Stock ≤ ROL)</option>
+            <option value="WARNING">Watchlist (Stock &lt; ROL * 1.25)</option>
+            <option value="HEALTHY">Healthy (Stock &gt; ROL)</option>
+            <option value="VARIANCE">MAC Variance &gt; 25%</option>
+          </select>
+        </div>
+
+        <div class="flex items-center gap-2 w-full md:w-auto justify-end">
+          <button onclick="exportCurrentViewToExcel()" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition">
+            <i data-lucide="file-spreadsheet" class="w-4 h-4 text-emerald-600"></i>
+            Export View to Excel
+          </button>
+          <button onclick="openAddItemModal()" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-slate-800 hover:bg-slate-900 rounded-lg transition">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            Add SKU
+          </button>
+          <button onclick="resetToDefaultData()" class="p-2 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 transition" title="Reset to Sample ERP Data">
+            <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Main Data Table -->
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="overflow-x-auto max-h-[640px] overflow-y-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead class="bg-slate-100 text-slate-600 uppercase tracking-wider font-semibold sticky top-0 z-20 border-b border-slate-200">
+              <tr>
+                <th class="py-3 px-3">Item Details</th>
+                <th class="py-3 px-2 text-center" title="Average consumption calculated from last 6 months dynamic consumption data">
+                  Dynamic MAC<br><span class="text-[10px] lowercase font-normal text-slate-500">(Last 6M Avg)</span>
+                </th>
+                <th class="py-3 px-2 text-center bg-indigo-50/70 border-x border-indigo-100" title="Manual Entry by Stores. Used for all ERP formulas!">
+                  Actual MAC<br><span class="text-[10px] lowercase font-semibold text-brand-600">(Stores Manual)</span>
+                </th>
+                <th class="py-3 px-2 text-center" title="Variance between Dynamic MAC and Actual MAC">
+                  MAC Var %
+                </th>
+                <th class="py-3 px-2 text-center bg-amber-50/70 border-r border-amber-100" title="Lead Time in Days (Stores sheet shared with IT)">
+                  LT<br><span class="text-[10px] lowercase font-normal text-slate-500">(Days)</span>
+                </th>
+                <th class="py-3 px-2 text-center" title="LTD = Actual MAC * (LT / 30)">
+                  LTD<br><span class="text-[10px] lowercase font-normal text-slate-500">(Lead Time Demand)</span>
+                </th>
+                <th class="py-3 px-2 text-center" title="Safety Stock = Actual MAC">
+                  SS<br><span class="text-[10px] lowercase font-normal text-slate-500">(Safety Stock)</span>
+                </th>
+                <th class="py-3 px-2 text-center font-bold text-slate-900 bg-rose-50/50" title="ROL = LTD + SS">
+                  ROL<br><span class="text-[10px] lowercase font-semibold text-rose-700">(Re-Order Level)</span>
+                </th>
+                <th class="py-3 px-2 text-center font-bold text-slate-900 bg-emerald-50/50" title="ROQ = Actual MAC">
+                  ROQ<br><span class="text-[10px] lowercase font-semibold text-emerald-700">(Re-Order Qty)</span>
+                </th>
+                <th class="py-3 px-2 text-center">
+                  Avail. Stock<br><span class="text-[10px] lowercase font-normal text-slate-500">(Physical + PO)</span>
+                </th>
+                <th class="py-3 px-3 text-center">Status</th>
+                <th class="py-3 px-3 text-center">Action</th>
+              </tr>
+            </thead>
+            <tbody id="inventoryTableBody" class="divide-y divide-slate-100 font-normal">
+              <!-- Dynamically populated rows -->
+            </tbody>
+          </table>
+        </div>
+        <div class="px-4 py-3 bg-slate-50 border-t border-slate-200 flex justify-between items-center text-xs text-slate-500">
+          <div>
+            Showing <span id="showingCount" class="font-semibold text-slate-700">0</span> of <span id="totalFilterCount" class="font-semibold text-slate-700">0</span> items
+          </div>
+          <div class="flex items-center gap-4">
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span> Stock ≤ ROL (Auto MR Triggered)</span>
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span> Near Reorder</span>
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> Adequate Stock</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 2: Auto Material Requisitions (MR) -->
+    <div id="mr-tab" class="hidden space-y-4">
+      <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col md:flex-row justify-between items-center gap-4">
+        <div>
+          <h2 class="text-base font-bold text-slate-900">Auto Material Requisitions (Auto MR Register)</h2>
+          <p class="text-xs text-slate-500">Requisitions triggered autonomously when Current Stock &le; ROL (Re-Order Level)</p>
+        </div>
+        <div class="flex items-center gap-3">
+          <button onclick="approveAllPendingMRs()" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg transition">
+            <i data-lucide="check-check" class="w-4 h-4"></i>
+            Approve All Pending
+          </button>
+          <button onclick="exportMRRegisterToExcel()" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg shadow-sm transition">
+            <i data-lucide="file-spreadsheet" class="w-4 h-4 text-emerald-600"></i>
+            Export MRs to Excel (ERP Format)
+          </button>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead class="bg-slate-100 text-slate-600 uppercase tracking-wider font-semibold border-b border-slate-200">
+              <tr>
+                <th class="py-3 px-3">MR Number</th>
+                <th class="py-3 px-3">Generated Date</th>
+                <th class="py-3 px-3">Item Code & Name</th>
+                <th class="py-3 px-2 text-center">Category</th>
+                <th class="py-3 px-2 text-center">Stock at Trigger</th>
+                <th class="py-3 px-2 text-center">ROL</th>
+                <th class="py-3 px-2 text-center">Auto Order Qty (ROQ)</th>
+                <th class="py-3 px-2 text-center">Lead Time</th>
+                <th class="py-3 px-2 text-center">Expected Delivery</th>
+                <th class="py-3 px-3 text-center">Status</th>
+                <th class="py-3 px-3 text-center">Action</th>
+              </tr>
+            </thead>
+            <tbody id="mrTableBody" class="divide-y divide-slate-100">
+              <!-- Dynamically populated MR rows -->
+            </tbody>
+          </table>
+        </div>
+        <div id="emptyMRState" class="py-12 text-center hidden">
+          <div class="w-12 h-12 rounded-full bg-slate-100 text-slate-400 mx-auto flex items-center justify-center mb-3">
+            <i data-lucide="clipboard-check" class="w-6 h-6"></i>
+          </div>
+          <p class="text-sm font-semibold text-slate-700">No Material Requisitions generated yet</p>
+          <p class="text-xs text-slate-500 mt-1">Click "Run Auto MR Generator" to evaluate stock against ROL and produce auto orders.</p>
+          <button onclick="runAutoMRBatch()" class="mt-4 px-4 py-2 text-xs font-semibold text-white bg-brand-600 hover:bg-brand-700 rounded-lg">
+            Evaluate & Generate MRs Now
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 3: ERP Integration Architecture & SQL Documentation -->
+    <div id="erp-tab" class="hidden space-y-6">
+      <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-6">
+        <div>
+          <h2 class="text-lg font-bold text-slate-900 flex items-center gap-2">
+            <i data-lucide="cpu" class="w-5 h-5 text-brand-600"></i>
+            ERP Implementation Architecture & Technical Specification
+          </h2>
+          <p class="text-xs text-slate-500 mt-1">Complete blueprint for IT & ERP database developers to embed this automated procurement cycle.</p>
+        </div>
+
+        <!-- Workflow Diagram Cards -->
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <div class="p-4 rounded-lg bg-indigo-50 border border-indigo-100">
+            <div class="w-7 h-7 rounded-full bg-indigo-600 text-white flex items-center justify-center font-bold text-xs mb-2">1</div>
+            <h4 class="text-xs font-bold text-indigo-950 uppercase">Dynamic MAC Calculation</h4>
+            <p class="text-xs text-slate-600 mt-1">ERP calculates Dynamic MAC as the moving average of monthly consumption over the prior 6 months ($M_{-1}$ to $M_{-6}$).</p>
+          </div>
+          <div class="p-4 rounded-lg bg-amber-50 border border-amber-100">
+            <div class="w-7 h-7 rounded-full bg-amber-600 text-white flex items-center justify-center font-bold text-xs mb-2">2</div>
+            <h4 class="text-xs font-bold text-amber-950 uppercase">Stores Excel Import</h4>
+            <p class="text-xs text-slate-600 mt-1">Stores team periodically submits updated Actual MAC & Lead Time in Excel. IT imports it directly into ERP Master Table.</p>
+          </div>
+          <div class="p-4 rounded-lg bg-purple-50 border border-purple-100">
+            <div class="w-7 h-7 rounded-full bg-purple-600 text-white flex items-center justify-center font-bold text-xs mb-2">3</div>
+            <h4 class="text-xs font-bold text-purple-950 uppercase">Formula Re-computation</h4>
+            <p class="text-xs text-slate-600 mt-1">Trigger recalculates: <br><code>LTD = MAC * (LT/30)</code><br><code>SS = MAC</code><br><code>ROL = LTD + SS</code><br><code>ROQ = MAC</code></p>
+          </div>
+          <div class="p-4 rounded-lg bg-rose-50 border border-rose-100">
+            <div class="w-7 h-7 rounded-full bg-rose-600 text-white flex items-center justify-center font-bold text-xs mb-2">4</div>
+            <h4 class="text-xs font-bold text-rose-950 uppercase">Nightly Auto MR Job</h4>
+            <p class="text-xs text-slate-600 mt-1">Daily cron job verifies if <code>Available_Stock &le; ROL</code> and no pending open MR exists. If true, inserts a new MR record automatically!</p>
+          </div>
+        </div>
+
+        <!-- Supabase Cloud Card -->
+        <div class="p-5 rounded-xl border border-emerald-200 bg-emerald-50/50 space-y-4">
+          <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+            <div>
+              <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span> Supabase PostgreSQL Connected
+              </span>
+              <h3 class="text-sm font-bold text-slate-900 mt-1">Supabase Cloud Database Integration</h3>
+              <p class="text-xs text-slate-600">PostgreSQL host: <code class="font-mono bg-white px-1.5 py-0.5 rounded border border-emerald-200 text-emerald-900">db.eaghclpnofetupxkblir.supabase.co</code></p>
+            </div>
+            <div class="flex items-center gap-2">
+              <button onclick="openSupabaseModal()" class="px-3.5 py-2 text-xs font-semibold text-emerald-800 bg-white border border-emerald-300 hover:bg-emerald-100 rounded-lg shadow-2xs transition">
+                Configure Supabase Sync
+              </button>
+              <button onclick="copySupabaseURI()" class="px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg shadow-2xs transition flex items-center gap-1.5">
+                <i data-lucide="copy" class="w-3.5 h-3.5"></i> Copy Connection URI
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+            <div class="bg-white p-3 rounded-lg border border-emerald-100">
+              <span class="text-slate-500 text-[11px] block">Direct Connection (Port 5432)</span>
+              <code class="font-mono text-emerald-900 text-[11px] break-all select-all">postgresql://postgres:[PASSWORD]@db.eaghclpnofetupxkblir.supabase.co:5432/postgres</code>
+            </div>
+            <div class="bg-white p-3 rounded-lg border border-emerald-100">
+              <span class="text-slate-500 text-[11px] block">Session / Transaction Pooler (Port 6543)</span>
+              <code class="font-mono text-emerald-900 text-[11px] break-all select-all">postgresql://postgres.eaghclpnofetupxkblir:[PASSWORD]@aws-0-ap-south-1.pooler.supabase.com:6543/postgres</code>
+            </div>
+            <div class="bg-white p-3 rounded-lg border border-emerald-100">
+              <span class="text-slate-500 text-[11px] block">Supabase Schema Script</span>
+              <span class="font-semibold text-slate-800 block mt-0.5">supabase_schema.sql</span>
+              <span class="text-[10px] text-slate-400">Ready in workspace • Contains tables, triggers & fn_run_auto_mr_generation()</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- SQL Schema View -->
+        <div>
+          <div class="flex justify-between items-center mb-2">
+            <h3 class="text-sm font-bold text-slate-900">1. Supabase PostgreSQL Schema & Auto MR Trigger Function</h3>
+            <button onclick="copySupabaseSchema()" class="text-xs font-medium text-brand-600 hover:text-brand-700 flex items-center gap-1">
+              <i data-lucide="copy" class="w-3.5 h-3.5"></i> Copy Supabase SQL
+            </button>
+          </div>
+          <pre id="supabaseSqlCodeBlock" class="bg-slate-900 text-slate-100 p-4 rounded-xl text-xs font-mono overflow-x-auto leading-relaxed max-h-96"></pre>
+        </div>
+
+        <!-- Stored Procedure View -->
+        <div>
+          <div class="flex justify-between items-center mb-2">
+            <h3 class="text-sm font-bold text-slate-900">2. Nightly Cron Job / Stored Procedure (Automated MR Generation)</h3>
+            <button onclick="copyStoredProcedure()" class="text-xs font-medium text-brand-600 hover:text-brand-700 flex items-center gap-1">
+              <i data-lucide="copy" class="w-3.5 h-3.5"></i> Copy Procedure
+            </button>
+          </div>
+          <pre id="spCodeBlock" class="bg-slate-900 text-slate-100 p-4 rounded-xl text-xs font-mono overflow-x-auto leading-relaxed"></pre>
+        </div>
+
+      </div>
+    </div>
+
+  </main>
+
+  <!-- Item Detail / Consumption History Modal -->
+  <div id="detailModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+    <div class="bg-white rounded-2xl max-w-2xl w-full shadow-2xl overflow-hidden border border-slate-200">
+      <div class="px-6 py-4 bg-slate-50 border-b border-slate-200 flex justify-between items-center">
+        <div>
+          <span class="text-xs font-mono font-bold text-brand-600 bg-brand-50 px-2 py-0.5 rounded border border-brand-200" id="modalItemCode">ITEM-001</span>
+          <h3 class="text-base font-bold text-slate-900 mt-1" id="modalItemName">Item Name</h3>
+          <p class="text-xs text-slate-500" id="modalItemCategory">Category: Hardware</p>
+        </div>
+        <button onclick="closeDetailModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="p-6 space-y-6">
+        <!-- Key Metrics Grid -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+          <div class="p-3 bg-slate-50 rounded-xl border border-slate-200">
+            <span class="text-[10px] uppercase font-bold text-slate-500">Dynamic MAC</span>
+            <p class="text-lg font-bold text-slate-800 mt-0.5" id="modalDynamicMAC">0</p>
+            <span class="text-[10px] text-slate-400">6M Past Avg</span>
+          </div>
+          <div class="p-3 bg-indigo-50 rounded-xl border border-indigo-200">
+            <span class="text-[10px] uppercase font-bold text-indigo-700">Actual MAC</span>
+            <p class="text-lg font-bold text-indigo-900 mt-0.5" id="modalActualMAC">0</p>
+            <span class="text-[10px] text-indigo-600">Stores Manual Entry</span>
+          </div>
+          <div class="p-3 bg-rose-50 rounded-xl border border-rose-200">
+            <span class="text-[10px] uppercase font-bold text-rose-700">Re-Order Level (ROL)</span>
+            <p class="text-lg font-bold text-rose-900 mt-0.5" id="modalROL">0</p>
+            <span class="text-[10px] text-rose-600">LTD + SS</span>
+          </div>
+          <div class="p-3 bg-emerald-50 rounded-xl border border-emerald-200">
+            <span class="text-[10px] uppercase font-bold text-emerald-700">Re-Order Qty (ROQ)</span>
+            <p class="text-lg font-bold text-emerald-900 mt-0.5" id="modalROQ">0</p>
+            <span class="text-[10px] text-emerald-600">1 Month (MAC)</span>
+          </div>
+        </div>
+
+        <!-- Chart Container -->
+        <div>
+          <h4 class="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Past 6-Months Consumption Trend vs Actual MAC</h4>
+          <div class="h-60 bg-slate-50 p-3 rounded-xl border border-slate-200">
+            <canvas id="consumptionChart"></canvas>
+          </div>
+        </div>
+
+        <!-- Formula Breakdown -->
+        <div class="bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs space-y-1.5 font-mono text-slate-600">
+          <div class="font-bold text-slate-800 font-sans mb-1 text-sm">Formula Execution Trace:</div>
+          <div>• Lead Time (LT): <strong class="text-slate-900" id="modalLT">0</strong> days</div>
+          <div>• Lead Time Demand (LTD) = Actual MAC × (LT / 30) = <strong class="text-indigo-700" id="modalLTD">0</strong> units</div>
+          <div>• Safety Stock (SS) = Actual MAC = <strong class="text-indigo-700" id="modalSS">0</strong> units</div>
+          <div>• Re-Order Level (ROL) = LTD + SS = <strong class="text-rose-700" id="modalROLCalc">0</strong> units</div>
+          <div>• Re-Order Qty (ROQ) = Actual MAC = <strong class="text-emerald-700" id="modalROQCalc">0</strong> units</div>
+          <div>• Current Available Stock: <strong class="text-slate-900" id="modalCurrentStock">0</strong> units</div>
+        </div>
+      </div>
+
+      <div class="px-6 py-3 bg-slate-50 border-t border-slate-200 flex justify-end">
+        <button onclick="closeDetailModal()" class="px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg">
+          Close Window
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Manual Edit Item Modal -->
+  <div id="editModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full shadow-2xl overflow-hidden border border-slate-200">
+      <div class="px-6 py-4 bg-slate-50 border-b border-slate-200 flex justify-between items-center">
+        <h3 class="text-sm font-bold text-slate-900" id="editModalTitle">Update Stores Parameters</h3>
+        <button onclick="closeEditModal()" class="text-slate-400 hover:text-slate-600">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <form id="editItemForm" onsubmit="saveItemEdit(event)" class="p-6 space-y-4 text-xs">
+        <input type="hidden" id="editItemId">
+        <div>
+          <label class="block font-medium text-slate-700 mb-1">Item Code</label>
+          <input type="text" id="editItemCode" readonly class="w-full bg-slate-100 border border-slate-300 rounded-lg px-3 py-2 text-slate-600 font-mono">
+        </div>
+        <div>
+          <label class="block font-medium text-slate-700 mb-1">Item Description</label>
+          <input type="text" id="editItemName" readonly class="w-full bg-slate-100 border border-slate-300 rounded-lg px-3 py-2 text-slate-600">
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-bold text-brand-600 mb-1">Actual MAC (Manual) *</label>
+            <input type="number" id="editActualMAC" required min="1" step="0.01" class="w-full border-2 border-brand-500 rounded-lg px-3 py-2 text-slate-900 font-bold focus:outline-none focus:ring-2 focus:ring-brand-500">
+            <span class="text-[10px] text-slate-500">Basis for all reorders</span>
+          </div>
+          <div>
+            <label class="block font-bold text-amber-700 mb-1">Lead Time (Days) *</label>
+            <input type="number" id="editLT" required min="1" step="1" class="w-full border-2 border-amber-500 rounded-lg px-3 py-2 text-slate-900 font-bold focus:outline-none focus:ring-2 focus:ring-amber-500">
+            <span class="text-[10px] text-slate-500">Vendor delivery days</span>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-medium text-slate-700 mb-1">On-Hand Stock</label>
+            <input type="number" id="editStock" required min="0" step="1" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-slate-900">
+          </div>
+          <div>
+            <label class="block font-medium text-slate-700 mb-1">On-Order / PO Stock</label>
+            <input type="number" id="editOnOrder" required min="0" step="1" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-slate-900">
+          </div>
+        </div>
+        <div class="p-3 bg-slate-50 rounded-lg text-slate-500 text-[11px] border border-slate-200">
+          Notice: Updating Actual MAC and Lead Time will immediately recalculate LTD, SS, ROL, and ROQ.
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeEditModal()" class="px-4 py-2 font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg">Cancel</button>
+          <button type="submit" class="px-4 py-2 font-semibold text-white bg-brand-600 hover:bg-brand-700 rounded-lg shadow-sm">Save & Recalculate</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Supabase Cloud Connection & Sync Modal -->
+  <div id="supabaseModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+    <div class="bg-white rounded-2xl max-w-xl w-full shadow-2xl overflow-hidden border border-slate-200">
+      <div class="px-6 py-4 bg-emerald-50 border-b border-emerald-100 flex justify-between items-center">
+        <div class="flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+          <h3 class="text-sm font-bold text-emerald-950">Supabase Cloud Database Settings</h3>
+        </div>
+        <button onclick="closeSupabaseModal()" class="text-slate-400 hover:text-slate-600">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="p-6 space-y-4 text-xs">
+        <div>
+          <label class="block font-medium text-slate-700 mb-1">PostgreSQL Connection String</label>
+          <div class="relative">
+            <input type="text" readonly value="postgresql://postgres:[PASSWORD]@db.eaghclpnofetupxkblir.supabase.co:5432/postgres" 
+                   class="w-full bg-slate-100 border border-slate-300 rounded-lg px-3 py-2 text-slate-700 font-mono text-[11px] pr-20">
+            <button onclick="copySupabaseURI()" class="absolute right-1.5 top-1.5 px-2 py-1 bg-white border border-slate-300 rounded text-[10px] font-medium text-slate-600 hover:bg-slate-50">
+              Copy
+            </button>
+          </div>
+          <span class="text-[10px] text-slate-500">Project Reference: <strong class="font-mono text-emerald-800">eaghclpnofetupxkblir</strong></span>
+        </div>
+
+        <div>
+          <label class="block font-medium text-slate-700 mb-1">Supabase Project URL</label>
+          <input type="text" id="supabaseUrlInput" value="https://eaghclpnofetupxkblir.supabase.co" readonly
+                 class="w-full bg-slate-100 border border-slate-300 rounded-lg px-3 py-2 text-slate-700 font-mono text-xs">
+        </div>
+
+        <div>
+          <label class="block font-bold text-slate-800 mb-1">Supabase Anon Public API Key</label>
+          <input type="password" id="supabaseAnonKeyInput" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+                 class="w-full border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-mono text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+          <p class="text-[10px] text-slate-500 mt-1">Found in your Supabase Dashboard &gt; Project Settings &gt; API &gt; Project API keys &gt; <code class="font-mono">anon public</code>.</p>
+        </div>
+
+        <div class="p-3 bg-emerald-50/70 rounded-xl border border-emerald-100 text-[11px] text-emerald-900 space-y-1">
+          <div class="font-bold">Automated Database Sync Features:</div>
+          <div>• Live synchronization between local table and <code class="font-mono">erp_item_reorder_master</code>.</div>
+          <div>• Auto-generated Material Requisitions saved to <code class="font-mono">erp_auto_mr_header</code> and <code class="font-mono">erp_auto_mr_lines</code>.</div>
+          <div>• Nightly cron triggers via PostgreSQL function <code class="font-mono">fn_run_auto_mr_generation()</code>.</div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="testSupabaseConnection()" class="px-3.5 py-2 font-medium text-emerald-800 bg-emerald-100 hover:bg-emerald-200 rounded-lg">
+              Test Connection
+            </button>
+            <button type="button" onclick="syncLocalToSupabase()" class="px-3.5 py-2 font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg">
+              Push SKUs to Cloud
+            </button>
+          </div>
+          <button type="button" onclick="saveSupabaseSettings()" class="px-4 py-2 font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg shadow-sm">
+            Save & Connect
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="toast" class="fixed bottom-5 right-5 z-50 transform translate-y-20 opacity-0 transition duration-300 pointer-events-none">
+    <div class="bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl flex items-center gap-3 text-xs border border-slate-700">
+      <i id="toastIcon" data-lucide="check-circle" class="w-4 h-4 text-emerald-400"></i>
+      <span id="toastMessage">Action completed successfully</span>
+    </div>
+  </div>
+
+  <!-- Application Logic -->
+  <script>
+    // Initial Master Dataset (Simulating ERP Inventory with 6 Months Consumption)
+    const DEFAULT_ITEMS = [
+      {
+        id: 1,
+        code: "RM-STL-304",
+        name: "Stainless Steel Sheet 304 (1.5mm)",
+        category: "Raw Material",
+        uom: "Sheet",
+        consumptionHistory: [140, 155, 148, 162, 150, 145], // Last 6 months consumption (M-6 to M-1)
+        actualMAC: 150, // Manual Stores entry
+        leadTime: 15,   // LT in days
+        onHand: 110,
+        onOrder: 0,
+        unitCost: 2850
+      },
+      {
+        id: 2,
+        code: "HDW-HNG-SLM",
+        name: "Soft-Close Hydraulic Hinge 3D",
+        category: "Hardware",
+        uom: "Pairs",
+        consumptionHistory: [420, 390, 410, 430, 400, 410],
+        actualMAC: 420,
+        leadTime: 30, // 30 days
+        onHand: 350,
+        onOrder: 100,
+        unitCost: 145
+      },
+      {
+        id: 3,
+        code: "PKG-BOX-5PLY",
+        name: "Corrugated Carton Box 5-Ply (Large)",
+        category: "Packaging",
+        uom: "Nos",
+        consumptionHistory: [900, 850, 920, 1100, 950, 980],
+        actualMAC: 1000,
+        leadTime: 10, // 10 days
+        onHand: 650,
+        onOrder: 0,
+        unitCost: 42
+      },
+      {
+        id: 4,
+        code: "CHM-ADH-PUR",
+        name: "PUR Edgebanding Adhesive Glue",
+        category: "Consumables",
+        uom: "Kg",
+        consumptionHistory: [80, 75, 85, 90, 82, 78],
+        actualMAC: 80,
+        leadTime: 45, // 45 days
+        onHand: 95,
+        onOrder: 0,
+        unitCost: 650
+      },
+      {
+        id: 5,
+        code: "HDW-CHL-TELES",
+        name: "Telescopic Drawer Channel 20 Inch",
+        category: "Hardware",
+        uom: "Sets",
+        consumptionHistory: [250, 260, 240, 270, 280, 260],
+        actualMAC: 260,
+        leadTime: 20, // 20 days
+        onHand: 420,
+        onOrder: 0,
+        unitCost: 320
+      },
+      {
+        id: 6,
+        code: "RM-ALU-PROF",
+        name: "Aluminum Profile Handle G-Type (3m)",
+        category: "Raw Material",
+        uom: "Bars",
+        consumptionHistory: [180, 210, 195, 205, 190, 220],
+        actualMAC: 200,
+        leadTime: 25, // 25 days
+        onHand: 160,
+        onOrder: 50,
+        unitCost: 580
+      },
+      {
+        id: 7,
+        code: "CNS-BLD-CRB",
+        name: "Carbide Saw Blade 300mm",
+        category: "Consumables",
+        uom: "Nos",
+        consumptionHistory: [12, 10, 14, 11, 13, 12],
+        actualMAC: 12,
+        leadTime: 60, // 60 days
+        onHand: 8,
+        onOrder: 0,
+        unitCost: 3400
+      },
+      {
+        id: 8,
+        code: "PKG-STR-ROLL",
+        name: "Stretch Wrap Film Roll (500mm)",
+        category: "Packaging",
+        uom: "Roll",
+        consumptionHistory: [60, 55, 65, 70, 60, 50],
+        actualMAC: 60,
+        leadTime: 7, // 7 days
+        onHand: 85,
+        onOrder: 0,
+        unitCost: 480
+      }
+    ];
+
+    // State
+    let items = [];
+    let materialRequisitions = [];
+    let chartInstance = null;
+
+    // Load from LocalStorage or initialize
+    function initApp() {
+      const savedItems = localStorage.getItem('erp_auto_reorder_items');
+      const savedMRs = localStorage.getItem('erp_auto_mrs');
+
+      if (savedItems) {
+        items = JSON.parse(savedItems);
+      } else {
+        items = JSON.parse(JSON.stringify(DEFAULT_ITEMS));
+      }
+
+      if (savedMRs) {
+        materialRequisitions = JSON.parse(savedMRs);
+      }
+
+      populateCategoryFilter();
+      renderAll();
+      loadSQLDocumentation();
+      lucide.createIcons();
+    }
+
+    // Save state
+    function persistData() {
+      localStorage.setItem('erp_auto_reorder_items', JSON.stringify(items));
+      localStorage.setItem('erp_auto_mrs', JSON.stringify(materialRequisitions));
+    }
+
+    // Mathematical Core Calculation Engine according to User formulas
+    function calculateMetrics(item) {
+      // 1. Dynamic MAC = Average of last 6 months consumption
+      const totalPastConsumption = item.consumptionHistory.reduce((acc, val) => acc + val, 0);
+      const dynamicMAC = Math.round((totalPastConsumption / item.consumptionHistory.length) * 100) / 100;
+
+      // 2. Actual MAC = Manual entry by user (Stores team)
+      const actualMAC = Number(item.actualMAC) || 0;
+
+      // Variance between Dynamic and Actual MAC
+      const varianceVal = actualMAC - dynamicMAC;
+      const variancePct = dynamicMAC > 0 ? Math.round((varianceVal / dynamicMAC) * 100) : 0;
+
+      // 3. Lead Time (LT) in days
+      const leadTime = Number(item.leadTime) || 0;
+
+      // 4. LTD (Lead Time Demand) = MAC * (LT / 30)
+      // Note: Formula strictly uses actualMAC as requested: "second MAC is manual entry by user, this will be consider as actual MAC for calculations"
+      const ltd = Math.round(actualMAC * (leadTime / 30) * 100) / 100;
+
+      // 5. SS (Safety Stock) = MAC
+      const ss = actualMAC;
+
+      // 6. ROL (Re-Order Level) = LTD + SS
+      const rol = Math.round((ltd + ss) * 100) / 100;
+
+      // 7. ROQ (Re-Order Qty) = MAC
+      const roq = actualMAC;
+
+      // Available Stock = On Hand + On Order
+      const availableStock = (Number(item.onHand) || 0) + (Number(item.onOrder) || 0);
+
+      // Reorder Condition: Available Stock <= ROL
+      const isCritical = availableStock <= rol;
+      const isWarning = !isCritical && availableStock <= (rol * 1.25);
+
+      return {
+        dynamicMAC,
+        actualMAC,
+        varianceVal,
+        variancePct,
+        leadTime,
+        ltd,
+        ss,
+        rol,
+        roq,
+        availableStock,
+        isCritical,
+        isWarning
+      };
+    }
+
+    // Render Table and KPIs
+    function renderAll() {
+      renderKPIs();
+      renderInventoryTable();
+      renderMRTable();
+      lucide.createIcons();
+    }
+
+    function renderKPIs() {
+      let criticalCount = 0;
+      let varianceAlertCount = 0;
+      const categories = new Set();
+
+      items.forEach(item => {
+        categories.add(item.category);
+        const calc = calculateMetrics(item);
+        if (calc.isCritical) criticalCount++;
+        if (Math.abs(calc.variancePct) >= 25) varianceAlertCount++;
+      });
+
+      document.getElementById('statTotalItems').textContent = items.length;
+      document.getElementById('badgeItemCount').textContent = items.length;
+      document.getElementById('statCategories').textContent = `${categories.size} Categories`;
+      document.getElementById('statReorderCount').textContent = criticalCount;
+      document.getElementById('statVarianceCount').textContent = varianceAlertCount;
+      document.getElementById('statMRCount').textContent = materialRequisitions.length;
+      document.getElementById('badgeMRCount').textContent = materialRequisitions.length;
+
+      const pendingMRs = materialRequisitions.filter(m => m.status === 'Pending Approval').length;
+      document.getElementById('statPendingMR').textContent = pendingMRs;
+
+      document.getElementById('lastSyncTime').textContent = new Date().toLocaleTimeString();
+    }
+
+    function renderInventoryTable() {
+      const tbody = document.getElementById('inventoryTableBody');
+      const search = document.getElementById('searchInput').value.toLowerCase();
+      const catFilter = document.getElementById('filterCategory').value;
+      const statusFilter = document.getElementById('filterStockStatus').value;
+
+      let filtered = items.filter(item => {
+        const matchesSearch = item.code.toLowerCase().includes(search) ||
+                              item.name.toLowerCase().includes(search) ||
+                              item.category.toLowerCase().includes(search);
+        const matchesCat = catFilter === 'ALL' || item.category === catFilter;
+
+        const calc = calculateMetrics(item);
+        let matchesStatus = true;
+        if (statusFilter === 'CRITICAL') matchesStatus = calc.isCritical;
+        else if (statusFilter === 'WARNING') matchesStatus = calc.isWarning;
+        else if (statusFilter === 'HEALTHY') matchesStatus = !calc.isCritical && !calc.isWarning;
+        else if (statusFilter === 'VARIANCE') matchesStatus = Math.abs(calc.variancePct) >= 25;
+
+        return matchesSearch && matchesCat && matchesStatus;
+      });
+
+      document.getElementById('showingCount').textContent = filtered.length;
+      document.getElementById('totalFilterCount').textContent = items.length;
+
+      tbody.innerHTML = '';
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="12" class="py-8 text-center text-slate-400">
+              <i data-lucide="package-search" class="w-8 h-8 mx-auto mb-2 text-slate-300"></i>
+              No items match your filter criteria.
+            </td>
+          </tr>
+        `;
+        return;
+      }
+
+      filtered.forEach(item => {
+        const calc = calculateMetrics(item);
+
+        // Status Badge
+        let statusBadge = '';
+        if (calc.isCritical) {
+          statusBadge = `<span class="badge-critical px-2 py-0.5 rounded-full font-semibold text-[11px] inline-flex items-center gap-1">
+            <span class="w-1.5 h-1.5 rounded-full bg-rose-500 animate-ping"></span> Stock &le; ROL
+          </span>`;
+        } else if (calc.isWarning) {
+          statusBadge = `<span class="badge-warning px-2 py-0.5 rounded-full font-medium text-[11px]">Watchlist</span>`;
+        } else {
+          statusBadge = `<span class="badge-healthy px-2 py-0.5 rounded-full font-medium text-[11px]">Sufficient</span>`;
+        }
+
+        // Variance Pill
+        let varianceBadge = '';
+        if (Math.abs(calc.variancePct) >= 25) {
+          const color = calc.varianceVal > 0 ? 'text-amber-700 bg-amber-50 border-amber-200' : 'text-blue-700 bg-blue-50 border-blue-200';
+          varianceBadge = `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold border ${color}">${calc.variancePct > 0 ? '+' : ''}${calc.variancePct}%</span>`;
+        } else {
+          varianceBadge = `<span class="text-slate-400 text-[11px] font-mono">${calc.variancePct > 0 ? '+' : ''}${calc.variancePct}%</span>`;
+        }
+
+        const tr = document.createElement('tr');
+        tr.className = `hover:bg-slate-50 transition border-b border-slate-100 ${calc.isCritical ? 'bg-rose-50/20' : ''}`;
+        tr.innerHTML = `
+          <td class="py-3 px-3">
+            <div class="flex items-center gap-2">
+              <button onclick="openDetailModal(${item.id})" class="text-left group">
+                <span class="font-mono font-bold text-brand-700 group-hover:underline">${item.code}</span>
+                <p class="text-slate-900 font-medium line-clamp-1 max-w-[200px] text-xs">${item.name}</p>
+              </button>
+            </div>
+            <div class="text-[10px] text-slate-400 mt-0.5">${item.category} • UOM: ${item.uom}</div>
+          </td>
+          <td class="py-3 px-2 text-center font-mono font-semibold text-slate-600" title="Calculated from past 6 months consumption">
+            ${calc.dynamicMAC}
+          </td>
+          <td class="py-3 px-2 text-center font-mono font-bold text-indigo-700 bg-indigo-50/40 border-x border-indigo-100">
+            <button onclick="openEditModal(${item.id})" class="hover:underline flex items-center justify-center gap-1 mx-auto" title="Click to edit Stores manual MAC">
+              <span>${calc.actualMAC}</span>
+              <i data-lucide="edit-2" class="w-2.5 h-2.5 text-indigo-400"></i>
+            </button>
+          </td>
+          <td class="py-3 px-2 text-center">
+            ${varianceBadge}
+          </td>
+          <td class="py-3 px-2 text-center font-mono text-slate-700 bg-amber-50/40 border-r border-amber-100">
+            <button onclick="openEditModal(${item.id})" class="hover:underline flex items-center justify-center gap-1 mx-auto" title="Click to edit Lead Time">
+              <span>${calc.leadTime} d</span>
+              <i data-lucide="edit-2" class="w-2.5 h-2.5 text-amber-500"></i>
+            </button>
+          </td>
+          <td class="py-3 px-2 text-center font-mono text-slate-600" title="MAC * (LT / 30)">
+            ${calc.ltd}
+          </td>
+          <td class="py-3 px-2 text-center font-mono text-slate-600" title="Safety Stock = MAC">
+            ${calc.ss}
+          </td>
+          <td class="py-3 px-2 text-center font-mono font-bold text-rose-700 bg-rose-50/30">
+            ${calc.rol}
+          </td>
+          <td class="py-3 px-2 text-center font-mono font-bold text-emerald-700 bg-emerald-50/30">
+            ${calc.roq}
+          </td>
+          <td class="py-3 px-2 text-center font-mono">
+            <span class="font-bold ${calc.isCritical ? 'text-rose-600' : 'text-slate-800'}">${calc.availableStock}</span>
+            <div class="text-[9px] text-slate-400">OH: ${item.onHand} | PO: ${item.onOrder}</div>
+          </td>
+          <td class="py-3 px-3 text-center">
+            ${statusBadge}
+          </td>
+          <td class="py-3 px-3 text-center">
+            <div class="flex items-center justify-center gap-1.5">
+              ${calc.isCritical ? `
+                <button onclick="triggerSingleItemMR(${item.id})" class="px-2.5 py-1 text-[11px] font-semibold bg-rose-600 text-white hover:bg-rose-700 rounded shadow-xs flex items-center gap-1" title="Generate Auto MR for this item">
+                  <i data-lucide="plus-circle" class="w-3 h-3"></i> Auto MR
+                </button>
+              ` : `
+                <button onclick="openDetailModal(${item.id})" class="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded" title="View Consumption Trend & Details">
+                  <i data-lucide="line-chart" class="w-4 h-4"></i>
+                </button>
+              `}
+              <button onclick="openEditModal(${item.id})" class="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded" title="Edit Stores parameters">
+                <i data-lucide="sliders" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    // Render Material Requisitions Register
+    function renderMRTable() {
+      const tbody = document.getElementById('mrTableBody');
+      const emptyState = document.getElementById('emptyMRState');
+      tbody.innerHTML = '';
+
+      if (materialRequisitions.length === 0) {
+        emptyState.classList.remove('hidden');
+        return;
+      }
+      emptyState.classList.add('hidden');
+
+      materialRequisitions.slice().reverse().forEach(mr => {
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-slate-50 transition border-b border-slate-100';
+
+        let statusClass = 'bg-amber-100 text-amber-800 border-amber-200';
+        if (mr.status === 'Approved') statusClass = 'bg-emerald-100 text-emerald-800 border-emerald-200';
+        if (mr.status === 'PO Issued') statusClass = 'bg-indigo-100 text-indigo-800 border-indigo-200';
+
+        tr.innerHTML = `
+          <td class="py-3 px-3 font-mono font-bold text-brand-700">${mr.mrNumber}</td>
+          <td class="py-3 px-3 text-slate-600">${mr.date}</td>
+          <td class="py-3 px-3">
+            <span class="font-mono font-bold text-slate-800">${mr.itemCode}</span>
+            <p class="text-slate-500 text-[11px]">${mr.itemName}</p>
+          </td>
+          <td class="py-3 px-2 text-center text-slate-600">${mr.category}</td>
+          <td class="py-3 px-2 text-center font-mono font-bold text-rose-600">${mr.stockAtTrigger} ${mr.uom}</td>
+          <td class="py-3 px-2 text-center font-mono text-slate-700">${mr.rol}</td>
+          <td class="py-3 px-2 text-center font-mono font-bold text-emerald-700 text-sm bg-emerald-50/50">${mr.orderQty} ${mr.uom}</td>
+          <td class="py-3 px-2 text-center font-mono text-slate-600">${mr.leadTime} days</td>
+          <td class="py-3 px-2 text-center text-slate-700 font-medium">${mr.expectedDeliveryDate}</td>
+          <td class="py-3 px-3 text-center">
+            <span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${statusClass}">${mr.status}</span>
+          </td>
+          <td class="py-3 px-3 text-center">
+            <div class="flex items-center justify-center gap-1">
+              ${mr.status === 'Pending Approval' ? `
+                <button onclick="updateMRStatus('${mr.mrNumber}', 'Approved')" class="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[11px] font-medium" title="Approve MR">Approve</button>
+              ` : mr.status === 'Approved' ? `
+                <button onclick="updateMRStatus('${mr.mrNumber}', 'PO Issued')" class="px-2 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded text-[11px] font-medium" title="Convert to Purchase Order">Create PO</button>
+              ` : `
+                <span class="text-slate-400 text-[11px]">Completed</span>
+              `}
+              <button onclick="deleteMR('${mr.mrNumber}')" class="p-1 text-slate-300 hover:text-rose-500" title="Delete MR">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    // Auto MR Batch Run Engine
+    function runAutoMRBatch() {
+      let createdCount = 0;
+      const today = new Date().toISOString().split('T')[0];
+
+      items.forEach(item => {
+        const calc = calculateMetrics(item);
+
+        // Auto MR Condition: Available Stock <= ROL
+        if (calc.isCritical) {
+          // Check if an active open MR already exists for this item to prevent duplicate requisitions
+          const existingMR = materialRequisitions.find(m => m.itemCode === item.code && (m.status === 'Pending Approval' || m.status === 'Approved'));
+          if (!existingMR) {
+            const expDate = new Date();
+            expDate.setDate(expDate.getDate() + calc.leadTime);
+
+            const mrRecord = {
+              mrNumber: `MR-${new Date().getFullYear()}${String(new Date().getMonth() + 1).padStart(2, '0')}-${String(materialRequisitions.length + 1).padStart(4, '0')}`,
+              date: today,
+              itemCode: item.code,
+              itemName: item.name,
+              category: item.category,
+              uom: item.uom,
+              stockAtTrigger: calc.availableStock,
+              rol: calc.rol,
+              orderQty: calc.roq, // ROQ = MAC as per formula #6
+              leadTime: calc.leadTime,
+              expectedDeliveryDate: expDate.toISOString().split('T')[0],
+              status: 'Pending Approval',
+              notes: `Autonomous ERP Reorder triggered. Stock (${calc.availableStock}) <= ROL (${calc.rol}). Order Frequency: 1 Month.`
+            };
+
+            materialRequisitions.push(mrRecord);
+            createdCount++;
+          }
+        }
+      });
+
+      persistData();
+      renderAll();
+
+      if (createdCount > 0) {
+        showToast(`${createdCount} Auto Material Requisitions generated successfully!`, 'success');
+        switchTab('mr-tab');
+      } else {
+        showToast('All items have stock above ROL or already have pending MRs.', 'info');
+      }
+    }
+
+    function triggerSingleItemMR(itemId) {
+      const item = items.find(i => i.id === itemId);
+      if (!item) return;
+
+      const calc = calculateMetrics(item);
+      const today = new Date().toISOString().split('T')[0];
+      const expDate = new Date();
+      expDate.setDate(expDate.getDate() + calc.leadTime);
+
+      const mrRecord = {
+        mrNumber: `MR-${new Date().getFullYear()}${String(new Date().getMonth() + 1).padStart(2, '0')}-${String(materialRequisitions.length + 1).padStart(4, '0')}`,
+        date: today,
+        itemCode: item.code,
+        itemName: item.name,
+        category: item.category,
+        uom: item.uom,
+        stockAtTrigger: calc.availableStock,
+        rol: calc.rol,
+        orderQty: calc.roq,
+        leadTime: calc.leadTime,
+        expectedDeliveryDate: expDate.toISOString().split('T')[0],
+        status: 'Pending Approval',
+        notes: `Manual Trigger for Critical Item. Stock (${calc.availableStock}) <= ROL (${calc.rol}).`
+      };
+
+      materialRequisitions.push(mrRecord);
+      persistData();
+      renderAll();
+      showToast(`Requisition ${mrRecord.mrNumber} created for ${item.code}!`, 'success');
+    }
+
+    function updateMRStatus(mrNumber, newStatus) {
+      const mr = materialRequisitions.find(m => m.mrNumber === mrNumber);
+      if (mr) {
+        mr.status = newStatus;
+        if (newStatus === 'PO Issued') {
+          // Increase On-Order stock in item master
+          const item = items.find(i => i.code === mr.itemCode);
+          if (item) {
+            item.onOrder = (Number(item.onOrder) || 0) + Number(mr.orderQty);
+          }
+        }
+        persistData();
+        renderAll();
+        showToast(`MR ${mrNumber} status updated to: ${newStatus}`, 'success');
+      }
+    }
+
+    function approveAllPendingMRs() {
+      let count = 0;
+      materialRequisitions.forEach(mr => {
+        if (mr.status === 'Pending Approval') {
+          mr.status = 'Approved';
+          count++;
+        }
+      });
+      if (count > 0) {
+        persistData();
+        renderAll();
+        showToast(`${count} Requisitions Approved!`, 'success');
+      } else {
+        showToast('No pending requisitions to approve.', 'info');
+      }
+    }
+
+    function deleteMR(mrNumber) {
+      materialRequisitions = materialRequisitions.filter(m => m.mrNumber !== mrNumber);
+      persistData();
+      renderAll();
+      showToast(`MR ${mrNumber} deleted.`, 'info');
+    }
+
+    // Excel Bulk Upload by Stores -> IT
+    function handleExcelUpload(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        try {
+          const data = new Uint8Array(e.target.result);
+          const workbook = XLSX.read(data, { type: 'array' });
+          const firstSheetName = workbook.SheetNames[0];
+          const worksheet = workbook.Sheets[firstSheetName];
+          const jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
+
+          if (jsonData.length < 2) {
+            alert('The uploaded Excel sheet is empty or has no data rows.');
+            return;
+          }
+
+          // Header mapping
+          const headers = jsonData[0].map(h => String(h || '').trim().toUpperCase());
+          const codeIdx = headers.findIndex(h => h.includes('ITEM') || h.includes('CODE'));
+          const macIdx = headers.findIndex(h => h.includes('MAC') || h.includes('ACTUAL') || h.includes('CONSUMPTION'));
+          const ltIdx = headers.findIndex(h => h.includes('LEAD') || h.includes('LT') || h.includes('DAYS'));
+          const stockIdx = headers.findIndex(h => h.includes('STOCK') || h.includes('ON HAND') || h.includes('QTY'));
+
+          if (codeIdx === -1 || macIdx === -1) {
+            alert('Invalid Excel Format! The sheet must contain columns for "Item Code" and "Actual MAC".');
+            return;
+          }
+
+          let updatedRows = 0;
+          for (let i = 1; i < jsonData.length; i++) {
+            const row = jsonData[i];
+            const itemCode = String(row[codeIdx] || '').trim();
+            if (!itemCode) continue;
+
+            const existingItem = items.find(it => it.code.toUpperCase() === itemCode.toUpperCase());
+            if (existingItem) {
+              const newActualMAC = parseFloat(row[macIdx]);
+              if (!isNaN(newActualMAC) && newActualMAC >= 0) {
+                existingItem.actualMAC = newActualMAC;
+              }
+              if (ltIdx !== -1) {
+                const newLT = parseInt(row[ltIdx]);
+                if (!isNaN(newLT) && newLT > 0) existingItem.leadTime = newLT;
+              }
+              if (stockIdx !== -1) {
+                const newStock = parseFloat(row[stockIdx]);
+                if (!isNaN(newStock) && newStock >= 0) existingItem.onHand = newStock;
+              }
+              updatedRows++;
+            }
+          }
+
+          persistData();
+          renderAll();
+          showToast(`Successfully imported Excel! Updated ${updatedRows} items in ERP.`, 'success');
+        } catch (err) {
+          console.error(err);
+          alert('Error parsing Excel file. Please ensure it is a valid .xlsx or .csv format.');
+        } finally {
+          event.target.value = '';
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    // Download Stores Excel Template
+    function downloadStoresTemplate() {
+      const templateData = items.map(item => {
+        const calc = calculateMetrics(item);
+        return {
+          'Item Code': item.code,
+          'Item Description': item.name,
+          'Category': item.category,
+          'UOM': item.uom,
+          'Dynamic 6M MAC (ERP Calculated)': calc.dynamicMAC,
+          'Actual MAC (Stores Input)': item.actualMAC,
+          'Lead Time Days (Stores Input)': item.leadTime,
+          'Current Physical Stock': item.onHand,
+          'Stores Remarks': 'Stores to review Actual MAC & LT'
+        };
+      });
+
+      const ws = XLSX.utils.json_to_sheet(templateData);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Stores_Reorder_Inputs');
+      XLSX.writeFile(wb, 'Stores_Inventory_MAC_and_LeadTime_Template.xlsx');
+      showToast('Stores Excel Template downloaded!', 'info');
+    }
+
+    // Export Current View
+    function exportCurrentViewToExcel() {
+      const exportRows = items.map(item => {
+        const calc = calculateMetrics(item);
+        return {
+          'Item Code': item.code,
+          'Item Name': item.name,
+          'Category': item.category,
+          'UOM': item.uom,
+          'Dynamic MAC (6M Avg)': calc.dynamicMAC,
+          'Actual MAC (Stores Manual)': calc.actualMAC,
+          'Variance %': calc.variancePct,
+          'Lead Time (Days)': calc.leadTime,
+          'LTD (Lead Time Demand)': calc.ltd,
+          'Safety Stock (SS)': calc.ss,
+          'Re-Order Level (ROL)': calc.rol,
+          'Re-Order Qty (ROQ)': calc.roq,
+          'Current On-Hand': item.onHand,
+          'On-Order (PO)': item.onOrder,
+          'Total Available Stock': calc.availableStock,
+          'Reorder Status': calc.isCritical ? 'CRITICAL - ORDER NOW' : (calc.isWarning ? 'WATCHLIST' : 'HEALTHY')
+        };
+      });
+
+      const ws = XLSX.utils.json_to_sheet(exportRows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Inventory_Reorder_Master');
+      XLSX.writeFile(wb, 'ERP_Inventory_Reorder_Master_Export.xlsx');
+      showToast('Inventory Master exported to Excel!', 'success');
+    }
+
+    function exportMRRegisterToExcel() {
+      if (materialRequisitions.length === 0) {
+        showToast('No requisitions to export!', 'info');
+        return;
+      }
+      const ws = XLSX.utils.json_to_sheet(materialRequisitions);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Auto_MR_Register');
+      XLSX.writeFile(wb, 'ERP_Auto_MR_Register_Export.xlsx');
+      showToast('MR Register exported to Excel!', 'success');
+    }
+
+    // Modal Handlers
+    function openDetailModal(itemId) {
+      const item = items.find(i => i.id === itemId);
+      if (!item) return;
+
+      const calc = calculateMetrics(item);
+
+      document.getElementById('modalItemCode').textContent = item.code;
+      document.getElementById('modalItemName').textContent = item.name;
+      document.getElementById('modalItemCategory').textContent = `Category: ${item.category} • UOM: ${item.uom}`;
+
+      document.getElementById('modalDynamicMAC').textContent = `${calc.dynamicMAC} ${item.uom}`;
+      document.getElementById('modalActualMAC').textContent = `${calc.actualMAC} ${item.uom}`;
+      document.getElementById('modalROL').textContent = `${calc.rol} ${item.uom}`;
+      document.getElementById('modalROQ').textContent = `${calc.roq} ${item.uom}`;
+
+      document.getElementById('modalLT').textContent = calc.leadTime;
+      document.getElementById('modalLTD').textContent = calc.ltd;
+      document.getElementById('modalSS').textContent = calc.ss;
+      document.getElementById('modalROLCalc').textContent = calc.rol;
+      document.getElementById('modalROQCalc').textContent = calc.roq;
+      document.getElementById('modalCurrentStock').textContent = `${calc.availableStock} (On-Hand: ${item.onHand}, On-Order: ${item.onOrder})`;
+
+      // Render Chart
+      renderConsumptionChart(item, calc);
+
+      document.getElementById('detailModal').classList.remove('hidden');
+    }
+
+    function closeDetailModal() {
+      document.getElementById('detailModal').classList.add('hidden');
+    }
+
+    function renderConsumptionChart(item, calc) {
+      const ctx = document.getElementById('consumptionChart').getContext('2d');
+      if (chartInstance) {
+        chartInstance.destroy();
+      }
+
+      const months = ['Month -6', 'Month -5', 'Month -4', 'Month -3', 'Month -2', 'Month -1 (Last)'];
+      const dataConsumption = [...item.consumptionHistory];
+      const actualMACLine = months.map(() => calc.actualMAC);
+      const dynamicMACLine = months.map(() => calc.dynamicMAC);
+
+      chartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: months,
+          datasets: [
+            {
+              label: 'Monthly Consumption (Actual Dynamic History)',
+              data: dataConsumption,
+              backgroundColor: 'rgba(99, 102, 241, 0.4)',
+              borderColor: 'rgb(79, 70, 229)',
+              borderWidth: 1.5,
+              borderRadius: 6,
+              order: 2
+            },
+            {
+              label: `Stores Actual MAC (${calc.actualMAC})`,
+              data: actualMACLine,
+              type: 'line',
+              borderColor: 'rgb(16, 185, 129)',
+              borderWidth: 2,
+              borderDash: [5, 5],
+              fill: false,
+              pointRadius: 4,
+              order: 1
+            },
+            {
+              label: `Dynamic 6M MAC (${calc.dynamicMAC})`,
+              data: dynamicMACLine,
+              type: 'line',
+              borderColor: 'rgb(245, 158, 11)',
+              borderWidth: 2,
+              fill: false,
+              pointRadius: 3,
+              order: 0
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: {
+              position: 'top',
+              labels: { boxWidth: 12, font: { size: 10 } }
+            },
+            tooltip: {
+              callbacks: {
+                label: function(context) {
+                  return `${context.dataset.label}: ${context.raw} ${item.uom}`;
+                }
+              }
+            }
+          },
+          scales: {
+            y: {
+              beginAtZero: true,
+              grid: { color: 'rgba(226, 232, 240, 0.6)' },
+              ticks: { font: { size: 10 } }
+            },
+            x: {
+              grid: { display: false },
+              ticks: { font: { size: 10 } }
+            }
+          }
+        }
+      });
+    }
+
+    function openEditModal(itemId) {
+      const item = items.find(i => i.id === itemId);
+      if (!item) return;
+
+      document.getElementById('editItemId').value = item.id;
+      document.getElementById('editItemCode').value = item.code;
+      document.getElementById('editItemName').value = item.name;
+      document.getElementById('editActualMAC').value = item.actualMAC;
+      document.getElementById('editLT').value = item.leadTime;
+      document.getElementById('editStock').value = item.onHand;
+      document.getElementById('editOnOrder').value = item.onOrder;
+
+      document.getElementById('editModal').classList.remove('hidden');
+    }
+
+    function closeEditModal() {
+      document.getElementById('editModal').classList.add('hidden');
+    }
+
+    function saveItemEdit(event) {
+      event.preventDefault();
+      const itemId = parseInt(document.getElementById('editItemId').value);
+      const item = items.find(i => i.id === itemId);
+      if (!item) return;
+
+      item.actualMAC = parseFloat(document.getElementById('editActualMAC').value) || 0;
+      item.leadTime = parseInt(document.getElementById('editLT').value) || 1;
+      item.onHand = parseFloat(document.getElementById('editStock').value) || 0;
+      item.onOrder = parseFloat(document.getElementById('editOnOrder').value) || 0;
+
+      persistData();
+      renderAll();
+      closeEditModal();
+      showToast(`Updated parameters for ${item.code}! Formulas recalculated.`, 'success');
+    }
+
+    function openAddItemModal() {
+      const code = prompt("Enter new Item Code (e.g. RM-PLY-18MM):");
+      if (!code) return;
+      const name = prompt("Enter Item Name:");
+      if (!name) return;
+      const actualMAC = parseFloat(prompt("Enter Actual MAC (Stores Manual Monthly Consumption):", "100")) || 100;
+      const leadTime = parseInt(prompt("Enter Lead Time in Days:", "15")) || 15;
+
+      const newItem = {
+        id: Date.now(),
+        code: code.trim(),
+        name: name.trim(),
+        category: "General",
+        uom: "Nos",
+        consumptionHistory: [actualMAC, actualMAC, actualMAC, actualMAC, actualMAC, actualMAC],
+        actualMAC: actualMAC,
+        leadTime: leadTime,
+        onHand: Math.round(actualMAC * 0.8),
+        onOrder: 0,
+        unitCost: 100
+      };
+
+      items.push(newItem);
+      populateCategoryFilter();
+      persistData();
+      renderAll();
+      showToast(`Item ${newItem.code} added to ERP Reorder Master!`, 'success');
+    }
+
+    function resetToDefaultData() {
+      if (confirm("Reset to default demonstration inventory dataset?")) {
+        items = JSON.parse(JSON.stringify(DEFAULT_ITEMS));
+        materialRequisitions = [];
+        persistData();
+        populateCategoryFilter();
+        renderAll();
+        showToast('Reset to default inventory data.', 'info');
+      }
+    }
+
+    function populateCategoryFilter() {
+      const select = document.getElementById('filterCategory');
+      const cats = Array.from(new Set(items.map(i => i.category))).sort();
+      select.innerHTML = '<option value="ALL">All Categories</option>';
+      cats.forEach(c => {
+        const opt = document.createElement('option');
+        opt.value = c;
+        opt.textContent = c;
+        select.appendChild(opt);
+      });
+    }
+
+    function filterTable() {
+      renderInventoryTable();
+    }
+
+    function switchTab(tabId) {
+      document.getElementById('inventory-tab').classList.add('hidden');
+      document.getElementById('mr-tab').classList.add('hidden');
+      document.getElementById('erp-tab').classList.add('hidden');
+
+      const tabs = ['btnTabInventory', 'btnTabMR', 'btnTabERP'];
+      tabs.forEach(t => {
+        document.getElementById(t).className = 'py-4 text-sm font-medium border-b-2 border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300 flex items-center gap-2';
+      });
+
+      document.getElementById(tabId).classList.remove('hidden');
+
+      if (tabId === 'inventory-tab') {
+        document.getElementById('btnTabInventory').className = 'py-4 text-sm font-semibold border-b-2 border-brand-600 text-brand-600 flex items-center gap-2';
+      } else if (tabId === 'mr-tab') {
+        document.getElementById('btnTabMR').className = 'py-4 text-sm font-semibold border-b-2 border-brand-600 text-brand-600 flex items-center gap-2';
+      } else if (tabId === 'erp-tab') {
+        document.getElementById('btnTabERP').className = 'py-4 text-sm font-semibold border-b-2 border-brand-600 text-brand-600 flex items-center gap-2';
+      }
+      lucide.createIcons();
+    }
+
+    function showToast(message, type = 'success') {
+      const toast = document.getElementById('toast');
+      const toastMessage = document.getElementById('toastMessage');
+      const toastIcon = document.getElementById('toastIcon');
+
+      toastMessage.textContent = message;
+      if (type === 'success') {
+        toastIcon.setAttribute('data-lucide', 'check-circle');
+        toastIcon.className = 'w-4 h-4 text-emerald-400';
+      } else {
+        toastIcon.setAttribute('data-lucide', 'info');
+        toastIcon.className = 'w-4 h-4 text-sky-400';
+      }
+      lucide.createIcons();
+
+      toast.classList.remove('translate-y-20', 'opacity-0');
+      setTimeout(() => {
+        toast.classList.add('translate-y-20', 'opacity-0');
+      }, 3500);
+    }
+
+    // SQL Code display
+    function loadSQLDocumentation() {
+      const supabaseDDL = `-- =========================================================================
+-- SUPABASE POSTGRESQL SCHEMA FOR ERP AUTO REORDER & MR ENGINE
+-- Project Ref: eaghclpnofetupxkblir
+-- =========================================================================
+
+-- 1. Item Reorder Master Table
+CREATE TABLE IF NOT EXISTS public.erp_item_reorder_master (
+    item_code VARCHAR(50) PRIMARY KEY,
+    item_description VARCHAR(255) NOT NULL,
+    category VARCHAR(100),
+    uom VARCHAR(20) NOT NULL DEFAULT 'Nos',
+    dynamic_mac_6m NUMERIC(18, 4) NOT NULL DEFAULT 0.0000,
+    actual_mac NUMERIC(18, 4) NOT NULL DEFAULT 0.0000,
+    lead_time_days INTEGER NOT NULL DEFAULT 15,
+    lead_time_demand NUMERIC(18, 4) GENERATED ALWAYS AS (ROUND(actual_mac * (lead_time_days::NUMERIC / 30.0), 4)) STORED,
+    safety_stock NUMERIC(18, 4) GENERATED ALWAYS AS (actual_mac) STORED,
+    re_order_level NUMERIC(18, 4) GENERATED ALWAYS AS (ROUND((actual_mac * (lead_time_days::NUMERIC / 30.0)) + actual_mac, 4)) STORED,
+    re_order_qty NUMERIC(18, 4) GENERATED ALWAYS AS (actual_mac) STORED,
+    order_frequency_months INTEGER NOT NULL DEFAULT 1,
+    is_auto_mr_enabled BOOLEAN NOT NULL DEFAULT true,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 2. Auto Material Requisition Header Table
+CREATE TABLE IF NOT EXISTS public.erp_auto_mr_header (
+    mr_number VARCHAR(50) PRIMARY KEY,
+    mr_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    department VARCHAR(100) NOT NULL DEFAULT 'Stores / Material Planning',
+    status VARCHAR(50) NOT NULL DEFAULT 'Pending Approval',
+    trigger_mode VARCHAR(50) NOT NULL DEFAULT 'AUTONOMOUS_CRON',
+    created_by VARCHAR(100) NOT NULL DEFAULT 'SYSTEM_AUTO_CRON',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 3. Auto Material Requisition Lines Table
+CREATE TABLE IF NOT EXISTS public.erp_auto_mr_lines (
+    line_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    mr_number VARCHAR(50) NOT NULL REFERENCES public.erp_auto_mr_header(mr_number) ON DELETE CASCADE,
+    item_code VARCHAR(50) NOT NULL REFERENCES public.erp_item_reorder_master(item_code),
+    stock_at_trigger NUMERIC(18, 4) NOT NULL,
+    re_order_level NUMERIC(18, 4) NOT NULL,
+    requisition_qty NUMERIC(18, 4) NOT NULL,
+    lead_time_days INTEGER NOT NULL,
+    expected_delivery_date DATE NOT NULL
+);
+
+-- 4. PostgreSQL Function: Run Auto MR Generation
+CREATE OR REPLACE FUNCTION public.fn_run_auto_mr_generation()
+RETURNS INTEGER
+LANGUAGE plpgsql
+AS $$
+-- [Complete procedure included in supabase_schema.sql]
+$$;`;
+
+      const ddl = `-- =========================================================================
+-- ERP AUTO REORDER & MATERIAL REQUISITION (MR) MODULE DDL
+-- Compatible with MS SQL Server, PostgreSQL, MySQL / MariaDB
+-- =========================================================================
+
+-- 1. Inventory Reorder Parameters & Consumption Master
+CREATE TABLE ERP_Item_Reorder_Master (
+    Item_Code VARCHAR(50) PRIMARY KEY,
+    Item_Description VARCHAR(255) NOT NULL,
+    Category VARCHAR(100),
+    UOM VARCHAR(20) NOT NULL,
+    
+    -- Dynamic Consumption (Last 6 Months Average)
+    Dynamic_MAC_6M DECIMAL(18, 4) DEFAULT 0.0000,
+    
+    -- Stores Manual Entries (Source of Truth for Reorder)
+    Actual_MAC DECIMAL(18, 4) NOT NULL DEFAULT 0.0000,
+    Lead_Time_Days INT NOT NULL DEFAULT 1,
+    
+    -- Computed Safety & Reorder Parameters
+    Lead_Time_Demand DECIMAL(18, 4) GENERATED ALWAYS AS (Actual_MAC * (Lead_Time_Days / 30.0)) STORED,
+    Safety_Stock DECIMAL(18, 4) GENERATED ALWAYS AS (Actual_MAC) STORED,
+    Re_Order_Level DECIMAL(18, 4) GENERATED ALWAYS AS ((Actual_MAC * (Lead_Time_Days / 30.0)) + Actual_MAC) STORED,
+    Re_Order_Qty DECIMAL(18, 4) GENERATED ALWAYS AS (Actual_MAC) STORED,
+    
+    Order_Frequency_Months INT DEFAULT 1,
+    Is_Auto_MR_Enabled BIT DEFAULT 1,
+    Last_Updated_By VARCHAR(50),
+    Last_Updated_Date DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 2. Material Requisition Header
+CREATE TABLE ERP_Auto_MR_Header (
+    MR_Number VARCHAR(50) PRIMARY KEY,
+    MR_Date DATE NOT NULL,
+    MR_Type VARCHAR(20) DEFAULT 'AUTO_REORDER',
+    Department VARCHAR(50) DEFAULT 'Stores / Procurement',
+    Status VARCHAR(30) DEFAULT 'Pending Approval', -- Draft, Pending Approval, Approved, PO Issued, Closed
+    Generated_By VARCHAR(50) DEFAULT 'SYSTEM_AUTO_CRON',
+    Created_At DATETIME DEFAULT CURRENT_TIMESTAMP,
+    Approved_By VARCHAR(50),
+    Approved_At DATETIME
+);
+
+-- 3. Material Requisition Line Items
+CREATE TABLE ERP_Auto_MR_Lines (
+    Line_ID INT IDENTITY(1,1) PRIMARY KEY,
+    MR_Number VARCHAR(50) FOREIGN KEY REFERENCES ERP_Auto_MR_Header(MR_Number),
+    Item_Code VARCHAR(50) FOREIGN KEY REFERENCES ERP_Item_Reorder_Master(Item_Code),
+    Stock_At_Trigger DECIMAL(18, 4) NOT NULL,
+    Re_Order_Level DECIMAL(18, 4) NOT NULL,
+    Requisition_Qty DECIMAL(18, 4) NOT NULL, -- Equals ROQ (Actual_MAC)
+    Lead_Time_Days INT NOT NULL,
+    Expected_Delivery_Date DATE,
+    Purchase_Order_Number VARCHAR(50) NULL
+);`;
+
+      const sp = `-- =========================================================================
+-- STORED PROCEDURE: GENERATE AUTO MATERIAL REQUISITIONS (NIGHTLY JOB)
+-- Logic: Checks Available_Stock <= ROL and creates MR records autonomously
+-- =========================================================================
+CREATE OR ALTER PROCEDURE sp_Generate_Auto_Material_Requisitions
+AS
+BEGIN
+    SET NOCOUNT ON;
+    
+    DECLARE @MR_Prefix VARCHAR(20) = 'MR-' + FORMAT(GETDATE(), 'yyyyMM') + '-';
+    DECLARE @NextSequence INT;
+    DECLARE @Today DATE = CAST(GETDATE() AS DATE);
+    
+    -- Step 1: Update Dynamic MAC (6 Months Dynamic Moving Average) from Stock Ledger Issues
+    UPDATE M
+    SET M.Dynamic_MAC_6M = ISNULL(Cons.AvgMonthlyConsumption, 0)
+    FROM ERP_Item_Reorder_Master M
+    OUTER APPLY (
+        SELECT SUM(Issue_Qty) / 6.0 AS AvgMonthlyConsumption
+        FROM ERP_Stock_Ledger_Issues L
+        WHERE L.Item_Code = M.Item_Code
+          AND L.Issue_Date >= DATEADD(MONTH, -6, @Today)
+    ) Cons;
+    
+    -- Step 2: Identify Items Where (Physical_Stock + Pending_PO) <= Re_Order_Level
+    -- AND No Open/Pending MR already exists for the item
+    SELECT 
+        M.Item_Code,
+        M.Item_Description,
+        M.Actual_MAC,
+        M.Lead_Time_Days,
+        M.Re_Order_Level,
+        M.Re_Order_Qty,
+        ISNULL(S.Physical_Stock, 0) + ISNULL(PO.Pending_PO_Qty, 0) AS Available_Stock,
+        DATEADD(DAY, M.Lead_Time_Days, @Today) AS Expected_Delivery_Date
+    INTO #Items_To_Reorder
+    FROM ERP_Item_Reorder_Master M
+    LEFT JOIN (
+        SELECT Item_Code, SUM(Quantity) AS Physical_Stock 
+        FROM ERP_Current_Stock 
+        GROUP BY Item_Code
+    ) S ON M.Item_Code = S.Item_Code
+    LEFT JOIN (
+        SELECT Item_Code, SUM(Ordered_Qty - Received_Qty) AS Pending_PO_Qty 
+        FROM ERP_Purchase_Order_Lines 
+        WHERE Line_Status = 'Open' 
+        GROUP BY Item_Code
+    ) PO ON M.Item_Code = PO.Item_Code
+    WHERE M.Is_Auto_MR_Enabled = 1
+      AND (ISNULL(S.Physical_Stock, 0) + ISNULL(PO.Pending_PO_Qty, 0)) <= M.Re_Order_Level
+      AND NOT EXISTS (
+          SELECT 1 FROM ERP_Auto_MR_Lines L
+          JOIN ERP_Auto_MR_Header H ON L.MR_Number = H.MR_Number
+          WHERE L.Item_Code = M.Item_Code
+            AND H.Status IN ('Draft', 'Pending Approval', 'Approved')
+      );
+      
+    -- Step 3: Insert Auto MR Header and Lines for each qualified item
+    DECLARE @Item_Code VARCHAR(50), @Available_Stock DECIMAL(18,4), @ROL DECIMAL(18,4), 
+            @ROQ DECIMAL(18,4), @LT INT, @ExpectedDelivery DATE;
+    
+    DECLARE curItems CURSOR LOCAL FAST_FORWARD FOR
+        SELECT Item_Code, Available_Stock, Re_Order_Level, Re_Order_Qty, Lead_Time_Days, Expected_Delivery_Date
+        FROM #Items_To_Reorder;
+        
+    OPEN curItems;
+    FETCH NEXT FROM curItems INTO @Item_Code, @Available_Stock, @ROL, @ROQ, @LT, @ExpectedDelivery;
+    
+    WHILE @@FETCH_STATUS = 0
+    BEGIN
+        SELECT @NextSequence = ISNULL(MAX(CAST(RIGHT(MR_Number, 4) AS INT)), 0) + 1 
+        FROM ERP_Auto_MR_Header 
+        WHERE MR_Number LIKE @MR_Prefix + '%';
+        
+        DECLARE @NewMRNo VARCHAR(50) = @MR_Prefix + RIGHT('0000' + CAST(@NextSequence AS VARCHAR(4)), 4);
+        
+        -- Insert Header
+        INSERT INTO ERP_Auto_MR_Header (MR_Number, MR_Date, MR_Type, Department, Status, Generated_By)
+        VALUES (@NewMRNo, @Today, 'AUTO_REORDER', 'Stores / Procurement', 'Pending Approval', 'SYSTEM_AUTO_CRON');
+        
+        -- Insert Line
+        INSERT INTO ERP_Auto_MR_Lines (MR_Number, Item_Code, Stock_At_Trigger, Re_Order_Level, Requisition_Qty, Lead_Time_Days, Expected_Delivery_Date)
+        VALUES (@NewMRNo, @Item_Code, @Available_Stock, @ROL, @ROQ, @LT, @ExpectedDelivery);
+        
+        FETCH NEXT FROM curItems INTO @Item_Code, @Available_Stock, @ROL, @ROQ, @LT, @ExpectedDelivery;
+    END;
+    
+    CLOSE curItems;
+    DEALLOCATE curItems;
+    DROP TABLE #Items_To_Reorder;
+END;`;
+
+      const supabaseBlock = document.getElementById('supabaseSqlCodeBlock');
+      if (supabaseBlock) supabaseBlock.textContent = supabaseDDL;
+      const sqlBlock = document.getElementById('sqlCodeBlock');
+      if (sqlBlock) sqlBlock.textContent = ddl;
+      const spBlock = document.getElementById('spCodeBlock');
+      if (spBlock) spBlock.textContent = sp;
+    }
+
+    // Supabase State & Client Configuration
+    let supabaseClient = null;
+    const SUPABASE_CONFIG = {
+      url: 'https://eaghclpnofetupxkblir.supabase.co',
+      anonKey: localStorage.getItem('erp_supabase_anon_key') || '',
+      projectRef: 'eaghclpnofetupxkblir',
+      directUri: 'postgresql://postgres:[PASSWORD]@db.eaghclpnofetupxkblir.supabase.co:5432/postgres'
+    };
+
+    function initSupabase() {
+      if (SUPABASE_CONFIG.anonKey && window.supabase) {
+        try {
+          supabaseClient = window.supabase.createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+          updateSupabaseStatusUI(true);
+        } catch (e) {
+          console.warn('Supabase client init failed', e);
+          updateSupabaseStatusUI(false);
+        }
+      } else {
+        updateSupabaseStatusUI(false);
+      }
+    }
+
+    function updateSupabaseStatusUI(isConnected) {
+      const btn = document.getElementById('btnSupabaseStatus');
+      if (!btn) return;
+      if (isConnected) {
+        btn.className = 'inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 transition shadow-xs';
+        btn.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span><span>Supabase Cloud (Connected)</span>`;
+      } else {
+        btn.className = 'inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-slate-100 text-slate-700 hover:bg-slate-200 transition shadow-xs';
+        btn.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-500"></span><span>Supabase Cloud (Offline)</span>`;
+      }
+    }
+
+    function openSupabaseModal() {
+      document.getElementById('supabaseAnonKeyInput').value = SUPABASE_CONFIG.anonKey || '';
+      document.getElementById('supabaseModal').classList.remove('hidden');
+    }
+
+    function closeSupabaseModal() {
+      document.getElementById('supabaseModal').classList.add('hidden');
+    }
+
+    function saveSupabaseSettings() {
+      const key = document.getElementById('supabaseAnonKeyInput').value.trim();
+      SUPABASE_CONFIG.anonKey = key;
+      localStorage.setItem('erp_supabase_anon_key', key);
+      initSupabase();
+      closeSupabaseModal();
+      showToast(key ? 'Supabase API key configured!' : 'Switched to offline local mode', 'info');
+    }
+
+    async function testSupabaseConnection() {
+      const key = document.getElementById('supabaseAnonKeyInput').value.trim();
+      if (!key) {
+        alert('Please enter your Supabase Anon Public Key first.');
+        return;
+      }
+      try {
+        const client = window.supabase.createClient(SUPABASE_CONFIG.url, key);
+        const { data, error } = await client.from('erp_item_reorder_master').select('count', { count: 'exact', head: true });
+        if (error) {
+          if (error.code === '42P01') {
+            alert('Connected to Supabase! Note: The tables are not created yet. Please execute supabase_schema.sql in your Supabase SQL Editor.');
+          } else {
+            alert(`Connection test note: ${error.message}`);
+          }
+        } else {
+          alert('Successfully connected to Supabase PostgreSQL Database!');
+        }
+      } catch (err) {
+        alert('Error contacting Supabase: ' + err.message);
+      }
+    }
+
+    async function syncLocalToSupabase() {
+      if (!supabaseClient) {
+        alert('Please configure your Supabase Anon Key first by clicking "Supabase Cloud".');
+        openSupabaseModal();
+        return;
+      }
+      try {
+        const payload = items.map(item => ({
+          item_code: item.code,
+          item_description: item.name,
+          category: item.category,
+          uom: item.uom,
+          actual_mac: item.actualMAC,
+          lead_time_days: item.leadTime,
+          stores_remarks: 'Synced from Web ERP Portal'
+        }));
+
+        const { error } = await supabaseClient.from('erp_item_reorder_master').upsert(payload, { onConflict: 'item_code' });
+        if (error) throw error;
+        showToast('Pushed all SKUs to Supabase erp_item_reorder_master table!', 'success');
+      } catch (err) {
+        console.error(err);
+        alert('Supabase Push Error: ' + err.message + '\nEnsure you have run supabase_schema.sql in Supabase SQL Editor.');
+      }
+    }
+
+    function copySupabaseURI() {
+      navigator.clipboard.writeText(SUPABASE_CONFIG.directUri).then(() => {
+        showToast('Supabase PostgreSQL URI copied to clipboard!', 'success');
+      });
+    }
+
+    function copySupabaseSchema() {
+      navigator.clipboard.writeText(document.getElementById('supabaseSqlCodeBlock').textContent).then(() => {
+        showToast('Supabase PostgreSQL Schema copied!', 'success');
+      });
+    }
+
+    function copySQLSchema() {
+      navigator.clipboard.writeText(document.getElementById('sqlCodeBlock').textContent).then(() => {
+        showToast('SQL DDL copied to clipboard!', 'success');
+      });
+    }
+
+    function copyStoredProcedure() {
+      navigator.clipboard.writeText(document.getElementById('spCodeBlock').textContent).then(() => {
+        showToast('Stored Procedure copied to clipboard!', 'success');
+      });
+    }
+
+    // Initialize on page load
+    window.onload = function() {
+      initApp();
+      initSupabase();
+    };
+  </script>
+</body>
+</html>

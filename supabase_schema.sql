@@ -1,0 +1,280 @@
+-- =========================================================================================
+-- SUPABASE POSTGRESQL MIGRATION & REORDER AUTOMATION SCRIPT
+-- Project: db.eaghclpnofetupxkblir.supabase.co
+-- Database: postgres
+-- Description: Inventory Reorder Parameters & Auto MR Generation Engine
+-- =========================================================================================
+
+-- Enable required extensions
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+
+-- =========================================================================================
+-- 1. TABLE: erp_item_reorder_master
+-- Master table storing SKU parameters, consumption, and computed reorder levels
+-- =========================================================================================
+CREATE TABLE IF NOT EXISTS public.erp_item_reorder_master (
+    item_code VARCHAR(50) PRIMARY KEY,
+    item_description VARCHAR(255) NOT NULL,
+    category VARCHAR(100),
+    uom VARCHAR(20) NOT NULL DEFAULT 'Nos',
+    
+    -- Dynamic Consumption (Calculated dynamic moving average of past 6 months)
+    dynamic_mac_6m NUMERIC(18, 4) NOT NULL DEFAULT 0.0000,
+    last_dynamic_calc_at TIMESTAMPTZ,
+    
+    -- Stores Manual Inputs (Source of truth for all calculations)
+    actual_mac NUMERIC(18, 4) NOT NULL DEFAULT 0.0000,
+    lead_time_days INTEGER NOT NULL DEFAULT 15,
+    
+    -- Computed Reorder Formula Columns (Generated Always in Postgres)
+    -- LTD = MAC * (LT / 30)
+    lead_time_demand NUMERIC(18, 4) GENERATED ALWAYS AS (ROUND(actual_mac * (lead_time_days::NUMERIC / 30.0), 4)) STORED,
+    -- SS = MAC
+    safety_stock NUMERIC(18, 4) GENERATED ALWAYS AS (actual_mac) STORED,
+    -- ROL = LTD + SS = (MAC * (LT / 30)) + MAC
+    re_order_level NUMERIC(18, 4) GENERATED ALWAYS AS (ROUND((actual_mac * (lead_time_days::NUMERIC / 30.0)) + actual_mac, 4)) STORED,
+    -- ROQ = MAC
+    re_order_qty NUMERIC(18, 4) GENERATED ALWAYS AS (actual_mac) STORED,
+    
+    order_frequency_months INTEGER NOT NULL DEFAULT 1,
+    is_auto_mr_enabled BOOLEAN NOT NULL DEFAULT true,
+    stores_remarks TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- =========================================================================================
+-- 2. TABLE: erp_current_stock
+-- Tracks current on-hand physical stock, pending purchase orders, and reserved stock
+-- =========================================================================================
+CREATE TABLE IF NOT EXISTS public.erp_current_stock (
+    item_code VARCHAR(50) PRIMARY KEY REFERENCES public.erp_item_reorder_master(item_code) ON DELETE CASCADE,
+    physical_on_hand NUMERIC(18, 4) NOT NULL DEFAULT 0.0000,
+    pending_po_qty NUMERIC(18, 4) NOT NULL DEFAULT 0.0000,
+    allocated_reserved NUMERIC(18, 4) NOT NULL DEFAULT 0.0000,
+    available_stock NUMERIC(18, 4) GENERATED ALWAYS AS (physical_on_hand + pending_po_qty - allocated_reserved) STORED,
+    last_stock_audit_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- =========================================================================================
+-- 3. TABLE: erp_stock_ledger_issues
+-- Historical stock issues used to compute dynamic 6-month monthly average consumption (MAC)
+-- =========================================================================================
+CREATE TABLE IF NOT EXISTS public.erp_stock_ledger_issues (
+    issue_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    item_code VARCHAR(50) NOT NULL REFERENCES public.erp_item_reorder_master(item_code) ON DELETE CASCADE,
+    issue_date DATE NOT NULL,
+    issue_quantity NUMERIC(18, 4) NOT NULL,
+    department VARCHAR(100),
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_stock_issues_item_date ON public.erp_stock_ledger_issues(item_code, issue_date);
+
+-- =========================================================================================
+-- 4. TABLE: erp_auto_mr_header
+-- Header records for Auto Material Requisitions
+-- =========================================================================================
+CREATE TABLE IF NOT EXISTS public.erp_auto_mr_header (
+    mr_number VARCHAR(50) PRIMARY KEY,
+    mr_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    department VARCHAR(100) NOT NULL DEFAULT 'Stores / Material Planning',
+    status VARCHAR(50) NOT NULL DEFAULT 'Pending Approval', -- 'Pending Approval', 'Approved', 'PO Issued', 'Rejected'
+    trigger_mode VARCHAR(50) NOT NULL DEFAULT 'AUTONOMOUS_CRON', -- 'AUTONOMOUS_CRON', 'MANUAL_DISPATCH'
+    created_by VARCHAR(100) NOT NULL DEFAULT 'SYSTEM_AUTO_CRON',
+    approved_by VARCHAR(100),
+    approved_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- =========================================================================================
+-- 5. TABLE: erp_auto_mr_lines
+-- Line items for each Auto Material Requisition
+-- =========================================================================================
+CREATE TABLE IF NOT EXISTS public.erp_auto_mr_lines (
+    line_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    mr_number VARCHAR(50) NOT NULL REFERENCES public.erp_auto_mr_header(mr_number) ON DELETE CASCADE,
+    item_code VARCHAR(50) NOT NULL REFERENCES public.erp_item_reorder_master(item_code),
+    stock_at_trigger NUMERIC(18, 4) NOT NULL,
+    re_order_level NUMERIC(18, 4) NOT NULL,
+    requisition_qty NUMERIC(18, 4) NOT NULL, -- ROQ = Actual_MAC
+    lead_time_days INTEGER NOT NULL,
+    expected_delivery_date DATE NOT NULL,
+    po_number VARCHAR(50),
+    remarks TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_mr_lines_mr_number ON public.erp_auto_mr_lines(mr_number);
+CREATE INDEX IF NOT EXISTS idx_mr_lines_item_code ON public.erp_auto_mr_lines(item_code);
+
+-- =========================================================================================
+-- 6. FUNCTION: fn_calculate_dynamic_mac_6m
+-- Calculates dynamic moving average of past 6 months consumption from stock ledger
+-- =========================================================================================
+CREATE OR REPLACE FUNCTION public.fn_calculate_dynamic_mac_6m()
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+DECLARE
+    v_cutoff_date DATE := (CURRENT_DATE - INTERVAL '6 months')::DATE;
+BEGIN
+    UPDATE public.erp_item_reorder_master m
+    SET 
+        dynamic_mac_6m = COALESCE(cons.avg_monthly, 0.0000),
+        last_dynamic_calc_at = NOW(),
+        updated_at = NOW()
+    FROM (
+        SELECT 
+            item_code,
+            ROUND(SUM(issue_quantity) / 6.0, 4) AS avg_monthly
+        FROM public.erp_stock_ledger_issues
+        WHERE issue_date >= v_cutoff_date
+        GROUP BY item_code
+    ) cons
+    WHERE m.item_code = cons.item_code;
+END;
+$$;
+
+-- =========================================================================================
+-- 7. FUNCTION: fn_run_auto_mr_generation
+-- Evaluates Available Stock <= ROL and creates Auto MR records
+-- =========================================================================================
+CREATE OR REPLACE FUNCTION public.fn_run_auto_mr_generation()
+RETURNS INTEGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+DECLARE
+    r RECORD;
+    v_today DATE := CURRENT_DATE;
+    v_prefix VARCHAR(20) := 'MR-' || TO_CHAR(v_today, 'YYYYMM') || '-';
+    v_seq INTEGER := 0;
+    v_new_mr_number VARCHAR(50);
+    v_created_count INTEGER := 0;
+BEGIN
+    -- Step 1: Refresh dynamic MAC
+    PERFORM public.fn_calculate_dynamic_mac_6m();
+
+    -- Step 2: Iterate over items needing reorder where available_stock <= re_order_level
+    -- and no open/pending MR exists
+    FOR r IN (
+        SELECT 
+            m.item_code,
+            m.item_description,
+            m.category,
+            m.uom,
+            m.actual_mac,
+            m.lead_time_days,
+            m.re_order_level,
+            m.re_order_qty,
+            s.available_stock,
+            (v_today + (m.lead_time_days || ' days')::INTERVAL)::DATE AS expected_delivery_date
+        FROM public.erp_item_reorder_master m
+        JOIN public.erp_current_stock s ON m.item_code = s.item_code
+        WHERE m.is_auto_mr_enabled = true
+          AND s.available_stock <= m.re_order_level
+          AND NOT EXISTS (
+              SELECT 1 
+              FROM public.erp_auto_mr_lines l
+              JOIN public.erp_auto_mr_header h ON l.mr_number = h.mr_number
+              WHERE l.item_code = m.item_code
+                AND h.status IN ('Pending Approval', 'Approved')
+          )
+    ) LOOP
+        -- Generate Sequential MR Number
+        SELECT COALESCE(MAX(SUBSTRING(mr_number FROM LENGTH(v_prefix) + 1)::INTEGER), 0) + 1
+        INTO v_seq
+        FROM public.erp_auto_mr_header
+        WHERE mr_number LIKE v_prefix || '%';
+
+        v_new_mr_number := v_prefix || LPAD(v_seq::TEXT, 4, '0');
+
+        -- Insert Header
+        INSERT INTO public.erp_auto_mr_header (
+            mr_number, mr_date, department, status, trigger_mode, created_by
+        ) VALUES (
+            v_new_mr_number, v_today, 'Stores / Material Planning', 'Pending Approval', 'AUTONOMOUS_CRON', 'SYSTEM_AUTO_CRON'
+        );
+
+        -- Insert Line
+        INSERT INTO public.erp_auto_mr_lines (
+            mr_number, item_code, stock_at_trigger, re_order_level, requisition_qty, lead_time_days, expected_delivery_date, remarks
+        ) VALUES (
+            v_new_mr_number, r.item_code, r.available_stock, r.re_order_level, r.re_order_qty, r.lead_time_days, r.expected_delivery_date,
+            'Auto Reorder Triggered: Available Stock (' || r.available_stock || ') <= ROL (' || r.re_order_level || '). ROQ = Actual MAC (' || r.re_order_qty || ')'
+        );
+
+        v_created_count := v_created_count + 1;
+    END LOOP;
+
+    RETURN v_created_count;
+END;
+$$;
+
+-- =========================================================================================
+-- 8. ROW LEVEL SECURITY (RLS) FOR SUPABASE API ACCESS
+-- =========================================================================================
+ALTER TABLE public.erp_item_reorder_master ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.erp_current_stock ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.erp_stock_ledger_issues ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.erp_auto_mr_header ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.erp_auto_mr_lines ENABLE ROW LEVEL SECURITY;
+
+-- Allow read & write for authenticated users & anon (configured for internal ERP)
+CREATE POLICY "Allow full access to erp_item_reorder_master" ON public.erp_item_reorder_master FOR ALL USING (true) WITH CHECK (true);
+CREATE POLICY "Allow full access to erp_current_stock" ON public.erp_current_stock FOR ALL USING (true) WITH CHECK (true);
+CREATE POLICY "Allow full access to erp_stock_ledger_issues" ON public.erp_stock_ledger_issues FOR ALL USING (true) WITH CHECK (true);
+CREATE POLICY "Allow full access to erp_auto_mr_header" ON public.erp_auto_mr_header FOR ALL USING (true) WITH CHECK (true);
+CREATE POLICY "Allow full access to erp_auto_mr_lines" ON public.erp_auto_mr_lines FOR ALL USING (true) WITH CHECK (true);
+
+-- =========================================================================================
+-- 9. INITIAL SEED DATA (8 SKUs with historical consumption & stock)
+-- =========================================================================================
+INSERT INTO public.erp_item_reorder_master 
+(item_code, item_description, category, uom, actual_mac, lead_time_days, stores_remarks)
+VALUES
+('RM-STL-304', 'Stainless Steel Sheet 304 (1.5mm)', 'Raw Material', 'Sheet', 150.0000, 15, 'Standard mill procurement'),
+('HDW-HNG-SLM', 'Soft-Close Hydraulic Hinge 3D', 'Hardware', 'Pairs', 420.0000, 30, 'Imported fittings'),
+('PKG-BOX-5PLY', 'Corrugated Carton Box 5-Ply (Large)', 'Packaging', 'Nos', 1000.0000, 10, 'Local packaging supplier'),
+('CHM-ADH-PUR', 'PUR Edgebanding Adhesive Glue', 'Consumables', 'Kg', 80.0000, 45, 'Chemical drums'),
+('HDW-CHL-TELES', 'Telescopic Drawer Channel 20 Inch', 'Hardware', 'Sets', 260.0000, 20, 'Hardware vendor'),
+('RM-ALU-PROF', 'Aluminum Profile Handle G-Type (3m)', 'Raw Material', 'Bars', 200.0000, 25, 'Extrusion plant'),
+('CNS-BLD-CRB', 'Carbide Saw Blade 300mm', 'Consumables', 'Nos', 12.0000, 60, 'Specialized tooling'),
+('PKG-STR-ROLL', 'Stretch Wrap Film Roll (500mm)', 'Packaging', 'Roll', 60.0000, 7, 'Stores buffer stock')
+ON CONFLICT (item_code) DO NOTHING;
+
+-- Initial Current Stock
+INSERT INTO public.erp_current_stock (item_code, physical_on_hand, pending_po_qty, allocated_reserved)
+VALUES
+('RM-STL-304', 110.0000, 0.0000, 0.0000),      -- ROL = 225 -> CRITICAL! (Triggers MR)
+('HDW-HNG-SLM', 350.0000, 100.0000, 0.0000),    -- Available = 450, ROL = 840 -> CRITICAL! (Triggers MR)
+('PKG-BOX-5PLY', 650.0000, 0.0000, 0.0000),     -- Available = 650, ROL = 1333.33 -> CRITICAL! (Triggers MR)
+('CHM-ADH-PUR', 95.0000, 0.0000, 0.0000),       -- Available = 95, ROL = 200 -> CRITICAL! (Triggers MR)
+('HDW-CHL-TELES', 420.0000, 0.0000, 0.0000),    -- Available = 420, ROL = 433.33 -> CRITICAL! (Triggers MR)
+('RM-ALU-PROF', 160.0000, 50.0000, 0.0000),     -- Available = 210, ROL = 366.67 -> CRITICAL! (Triggers MR)
+('CNS-BLD-CRB', 8.0000, 0.0000, 0.0000),        -- Available = 8, ROL = 36 -> CRITICAL! (Triggers MR)
+('PKG-STR-ROLL', 85.0000, 0.0000, 0.0000)       -- Available = 85, ROL = 74 -> HEALTHY! (No MR)
+ON CONFLICT (item_code) DO NOTHING;
+
+-- Seed historical monthly issues for the past 6 months to compute dynamic MAC
+INSERT INTO public.erp_stock_ledger_issues (item_code, issue_date, issue_quantity, department)
+VALUES
+('RM-STL-304', CURRENT_DATE - INTERVAL '150 days', 140, 'Fabrication'),
+('RM-STL-304', CURRENT_DATE - INTERVAL '120 days', 155, 'Fabrication'),
+('RM-STL-304', CURRENT_DATE - INTERVAL '90 days', 148, 'Fabrication'),
+('RM-STL-304', CURRENT_DATE - INTERVAL '60 days', 162, 'Fabrication'),
+('RM-STL-304', CURRENT_DATE - INTERVAL '30 days', 150, 'Fabrication'),
+('RM-STL-304', CURRENT_DATE - INTERVAL '5 days', 145, 'Fabrication'),
+
+('HDW-HNG-SLM', CURRENT_DATE - INTERVAL '150 days', 420, 'Assembly'),
+('HDW-HNG-SLM', CURRENT_DATE - INTERVAL '120 days', 390, 'Assembly'),
+('HDW-HNG-SLM', CURRENT_DATE - INTERVAL '90 days', 410, 'Assembly'),
+('HDW-HNG-SLM', CURRENT_DATE - INTERVAL '60 days', 430, 'Assembly'),
+('HDW-HNG-SLM', CURRENT_DATE - INTERVAL '30 days', 400, 'Assembly'),
+('HDW-HNG-SLM', CURRENT_DATE - INTERVAL '5 days', 410, 'Assembly');
+
+-- Calculate initial dynamic MAC
+SELECT public.fn_calculate_dynamic_mac_6m();

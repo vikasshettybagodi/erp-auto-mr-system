@@ -10,10 +10,19 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 -- =========================================================================================
+-- CLEAN RESET: Drop existing tables if present to avoid old schema/column conflicts
+-- =========================================================================================
+DROP TABLE IF EXISTS public.erp_auto_mr_lines CASCADE;
+DROP TABLE IF EXISTS public.erp_auto_mr_header CASCADE;
+DROP TABLE IF EXISTS public.erp_stock_ledger_issues CASCADE;
+DROP TABLE IF EXISTS public.erp_current_stock CASCADE;
+DROP TABLE IF EXISTS public.erp_item_reorder_master CASCADE;
+
+-- =========================================================================================
 -- 1. TABLE: erp_item_reorder_master
 -- Master table storing SKU parameters, consumption, and computed reorder levels
 -- =========================================================================================
-CREATE TABLE IF NOT EXISTS public.erp_item_reorder_master (
+CREATE TABLE public.erp_item_reorder_master (
     item_code VARCHAR(50) PRIMARY KEY,
     item_description VARCHAR(255) NOT NULL,
     category VARCHAR(100),
@@ -48,7 +57,7 @@ CREATE TABLE IF NOT EXISTS public.erp_item_reorder_master (
 -- 2. TABLE: erp_current_stock
 -- Tracks current on-hand physical stock, pending purchase orders, and reserved stock
 -- =========================================================================================
-CREATE TABLE IF NOT EXISTS public.erp_current_stock (
+CREATE TABLE public.erp_current_stock (
     item_code VARCHAR(50) PRIMARY KEY REFERENCES public.erp_item_reorder_master(item_code) ON DELETE CASCADE,
     physical_on_hand NUMERIC(18, 4) NOT NULL DEFAULT 0.0000,
     pending_po_qty NUMERIC(18, 4) NOT NULL DEFAULT 0.0000,
@@ -61,7 +70,7 @@ CREATE TABLE IF NOT EXISTS public.erp_current_stock (
 -- 3. TABLE: erp_stock_ledger_issues
 -- Historical stock issues used to compute dynamic 6-month monthly average consumption (MAC)
 -- =========================================================================================
-CREATE TABLE IF NOT EXISTS public.erp_stock_ledger_issues (
+CREATE TABLE public.erp_stock_ledger_issues (
     issue_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     item_code VARCHAR(50) NOT NULL REFERENCES public.erp_item_reorder_master(item_code) ON DELETE CASCADE,
     issue_date DATE NOT NULL,
@@ -70,13 +79,13 @@ CREATE TABLE IF NOT EXISTS public.erp_stock_ledger_issues (
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
-CREATE INDEX IF NOT EXISTS idx_stock_issues_item_date ON public.erp_stock_ledger_issues(item_code, issue_date);
+CREATE INDEX idx_stock_issues_item_date ON public.erp_stock_ledger_issues(item_code, issue_date);
 
 -- =========================================================================================
 -- 4. TABLE: erp_auto_mr_header
 -- Header records for Auto Material Requisitions
 -- =========================================================================================
-CREATE TABLE IF NOT EXISTS public.erp_auto_mr_header (
+CREATE TABLE public.erp_auto_mr_header (
     mr_number VARCHAR(50) PRIMARY KEY,
     mr_date DATE NOT NULL DEFAULT CURRENT_DATE,
     department VARCHAR(100) NOT NULL DEFAULT 'Stores / Material Planning',
@@ -93,7 +102,7 @@ CREATE TABLE IF NOT EXISTS public.erp_auto_mr_header (
 -- 5. TABLE: erp_auto_mr_lines
 -- Line items for each Auto Material Requisition
 -- =========================================================================================
-CREATE TABLE IF NOT EXISTS public.erp_auto_mr_lines (
+CREATE TABLE public.erp_auto_mr_lines (
     line_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     mr_number VARCHAR(50) NOT NULL REFERENCES public.erp_auto_mr_header(mr_number) ON DELETE CASCADE,
     item_code VARCHAR(50) NOT NULL REFERENCES public.erp_item_reorder_master(item_code),
@@ -106,8 +115,8 @@ CREATE TABLE IF NOT EXISTS public.erp_auto_mr_lines (
     remarks TEXT
 );
 
-CREATE INDEX IF NOT EXISTS idx_mr_lines_mr_number ON public.erp_auto_mr_lines(mr_number);
-CREATE INDEX IF NOT EXISTS idx_mr_lines_item_code ON public.erp_auto_mr_lines(item_code);
+CREATE INDEX idx_mr_lines_mr_number ON public.erp_auto_mr_lines(mr_number);
+CREATE INDEX idx_mr_lines_item_code ON public.erp_auto_mr_lines(item_code);
 
 -- =========================================================================================
 -- 6. FUNCTION: fn_calculate_dynamic_mac_6m
@@ -215,7 +224,7 @@ END;
 $$;
 
 -- =========================================================================================
--- 8. ROW LEVEL SECURITY (RLS) FOR SUPABASE API ACCESS
+-- 8. ROW LEVEL SECURITY (RLS) & POLICIES FOR SUPABASE API ACCESS
 -- =========================================================================================
 ALTER TABLE public.erp_item_reorder_master ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.erp_current_stock ENABLE ROW LEVEL SECURITY;
@@ -223,7 +232,12 @@ ALTER TABLE public.erp_stock_ledger_issues ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.erp_auto_mr_header ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.erp_auto_mr_lines ENABLE ROW LEVEL SECURITY;
 
--- Allow read & write for authenticated users & anon (configured for internal ERP)
+DROP POLICY IF EXISTS "Allow full access to erp_item_reorder_master" ON public.erp_item_reorder_master;
+DROP POLICY IF EXISTS "Allow full access to erp_current_stock" ON public.erp_current_stock;
+DROP POLICY IF EXISTS "Allow full access to erp_stock_ledger_issues" ON public.erp_stock_ledger_issues;
+DROP POLICY IF EXISTS "Allow full access to erp_auto_mr_header" ON public.erp_auto_mr_header;
+DROP POLICY IF EXISTS "Allow full access to erp_auto_mr_lines" ON public.erp_auto_mr_lines;
+
 CREATE POLICY "Allow full access to erp_item_reorder_master" ON public.erp_item_reorder_master FOR ALL USING (true) WITH CHECK (true);
 CREATE POLICY "Allow full access to erp_current_stock" ON public.erp_current_stock FOR ALL USING (true) WITH CHECK (true);
 CREATE POLICY "Allow full access to erp_stock_ledger_issues" ON public.erp_stock_ledger_issues FOR ALL USING (true) WITH CHECK (true);

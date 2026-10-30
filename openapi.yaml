@@ -1,0 +1,440 @@
+openapi: 3.0.3
+info:
+  title: ERP Inventory Auto-Reorder & Material Requisition (MR) API
+  version: 1.0.0
+  description: |
+    ### Autonomous Inventory Replenishment & Procurement Requisition Engine
+    
+    This API incorporates the enterprise inventory reorder and autonomous Material Requisition (MR) generation workflow.
+    
+    #### Core Mathematical Formulations:
+    - **Dynamic MAC (6M Avg)**: $\frac{1}{6}\sum_{i=1}^{6} C_{-i}$ (Moving dynamic issue consumption).
+    - **Actual MAC**: Manual Stores input; source of truth for all calculations.
+    - **Lead Time Demand (LTD)**: $\text{Actual MAC} \times \left(\frac{\text{LT}}{30}\right)$
+    - **Safety Stock (SS)**: $\text{Actual MAC}$
+    - **Re-Order Level (ROL)**: $\text{LTD} + \text{SS}$
+    - **Re-Order Quantity (ROQ)**: $\text{Actual MAC}$
+    - **Order Frequency**: 1 Month
+    - **Auto MR Trigger**: $\text{Available Stock} \le \text{ROL}$
+  contact:
+    name: ERP IT & Procurement Engineering
+    email: procurement@company.internal
+  license:
+    name: Proprietary
+servers:
+  - url: http://localhost:8080/api
+    description: Local Host Server
+  - url: https://erp-auto-mr-system.vercel.app/api
+    description: Production Vercel Server
+  - url: https://eaghclpnofetupxkblir.supabase.co/rest/v1
+    description: Supabase Cloud Database REST Gateway
+
+tags:
+  - name: Inventory Reorder Master
+    description: SKU parameters, dynamic vs actual MAC, lead times, and computed replenishment thresholds.
+  - name: Auto Material Requisitions
+    description: Autonomous MR generation, approval workflows, and purchase order tracking.
+  - name: Stores Excel Bridge
+    description: Import/Export operations for Stores monthly spreadsheets.
+  - name: AI Procurement Intelligence (Gemini)
+    description: Google Gemini 3.8 Flash consumption anomaly detection, buffer optimization, and MR justification notes.
+
+paths:
+  /inventory:
+    get:
+      tags:
+        - Inventory Reorder Master
+      summary: Retrieve all inventory items with computed reorder metrics
+      description: Returns all active SKUs with Dynamic MAC, Stores Actual MAC, Lead Time, LTD, SS, ROL, ROQ, and live reorder status.
+      parameters:
+        - name: category
+          in: query
+          description: Filter by item category (e.g. Raw Material, Hardware, Packaging)
+          required: false
+          schema:
+            type: string
+        - name: status
+          in: query
+          description: Filter by stock status (CRITICAL, WATCHLIST, SUFFICIENT)
+          required: false
+          schema:
+            type: string
+            enum: [ALL, CRITICAL, WATCHLIST, SUFFICIENT, VARIANCE]
+      responses:
+        '200':
+          description: Successfully retrieved inventory items.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ItemReorderMaster'
+
+  /inventory/{item_code}:
+    get:
+      tags:
+        - Inventory Reorder Master
+      summary: Get detailed reorder and consumption history for a single SKU
+      parameters:
+        - name: item_code
+          in: path
+          required: true
+          description: Unique material code (e.g., RM-STL-304)
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Item details with past 6 months consumption history.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ItemDetail'
+        '404':
+          description: Item not found.
+
+    put:
+      tags:
+        - Inventory Reorder Master
+      summary: Update Stores manual parameters (Actual MAC & Lead Time)
+      description: Stores team updates Actual MAC or Lead Time. Immediately recalculates LTD, SS, ROL, and ROQ.
+      parameters:
+        - name: item_code
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateStoresParamsRequest'
+      responses:
+        '200':
+          description: Parameters updated and formulas recomputed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ItemReorderMaster'
+
+  /inventory/excel-import:
+    post:
+      tags:
+        - Stores Excel Bridge
+      summary: Bulk import Stores Excel spreadsheet
+      description: Uploads updated Excel/CSV containing revised Actual MAC and Lead Time from the Stores department.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: .xlsx, .xls, or .csv file from Stores
+      responses:
+        '200':
+          description: Excel successfully parsed and imported.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  updated_count:
+                    type: integer
+                    example: 8
+                  status:
+                    type: string
+                    example: Success
+
+  /mr/auto-generate:
+    post:
+      tags:
+        - Auto Material Requisitions
+      summary: Run Autonomous MR Generation Batch Job
+      description: Scans all inventory items. Any SKU where Available Stock <= ROL triggers creation of an official Material Requisition (ROQ = Actual MAC).
+      responses:
+        '200':
+          description: Requisition batch run complete.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AutoMRBatchResponse'
+
+  /mr:
+    get:
+      tags:
+        - Auto Material Requisitions
+      summary: List all Auto Material Requisitions
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [All, 'Pending Approval', Approved, 'PO Issued', Rejected]
+      responses:
+        '200':
+          description: List of requisitions.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AutoMRRecord'
+
+  /mr/{mr_number}/status:
+    patch:
+      tags:
+        - Auto Material Requisitions
+      summary: Update MR approval or PO status
+      parameters:
+        - name: mr_number
+          in: path
+          required: true
+          schema:
+            type: string
+            example: MR-202610-0001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - status
+              properties:
+                status:
+                  type: string
+                  enum: [Approved, 'PO Issued', Rejected]
+                approved_by:
+                  type: string
+                  example: procurement.manager@company.com
+                po_number:
+                  type: string
+                  example: PO-2026-9481
+      responses:
+        '200':
+          description: MR status updated successfully.
+
+  /ai/analyze-sku:
+    post:
+      tags:
+        - AI Procurement Intelligence (Gemini)
+      summary: Evaluate SKU consumption anomalies with Gemini 3.8 Flash
+      description: Evaluates variance between Dynamic 6M MAC and Stores Actual MAC, analyzes seasonality, and flags risk of stock-outs.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AIAnalysisRequest'
+      responses:
+        '200':
+          description: Gemini AI analysis and procurement justification.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AIAnalysisResponse'
+
+components:
+  schemas:
+    ItemReorderMaster:
+      type: object
+      properties:
+        item_code:
+          type: string
+          example: RM-STL-304
+        item_description:
+          type: string
+          example: Stainless Steel Sheet 304 (1.5mm)
+        category:
+          type: string
+          example: Raw Material
+        uom:
+          type: string
+          example: Sheet
+        dynamic_mac_6m:
+          type: number
+          format: float
+          description: 6-Month dynamic issue average
+          example: 150.00
+        actual_mac:
+          type: number
+          format: float
+          description: Stores manual consumption entry
+          example: 150.00
+        variance_pct:
+          type: number
+          description: Percentage variance between Actual and Dynamic MAC
+          example: 0.00
+        lead_time_days:
+          type: integer
+          description: Vendor delivery lead time in days
+          example: 15
+        lead_time_demand:
+          type: number
+          format: float
+          description: LTD = Actual MAC * (LT / 30)
+          example: 75.00
+        safety_stock:
+          type: number
+          format: float
+          description: SS = Actual MAC
+          example: 150.00
+        re_order_level:
+          type: number
+          format: float
+          description: ROL = LTD + SS
+          example: 225.00
+        re_order_qty:
+          type: number
+          format: float
+          description: ROQ = Actual MAC
+          example: 150.00
+        physical_on_hand:
+          type: number
+          example: 110.00
+        pending_po_qty:
+          type: number
+          example: 0.00
+        available_stock:
+          type: number
+          description: Physical Stock + Open POs
+          example: 110.00
+        is_critical:
+          type: boolean
+          description: True if Available Stock <= ROL
+          example: true
+
+    ItemDetail:
+      allOf:
+        - $ref: '#/components/schemas/ItemReorderMaster'
+        - type: object
+          properties:
+            consumption_history:
+              type: array
+              items:
+                type: number
+              example: [140, 155, 148, 162, 150, 145]
+
+    UpdateStoresParamsRequest:
+      type: object
+      required:
+        - actual_mac
+        - lead_time_days
+      properties:
+        actual_mac:
+          type: number
+          example: 160.00
+        lead_time_days:
+          type: integer
+          example: 20
+        on_hand_stock:
+          type: number
+          example: 115.00
+        stores_remarks:
+          type: string
+          example: Production increase planned for Q4
+
+    AutoMRRecord:
+      type: object
+      properties:
+        mr_number:
+          type: string
+          example: MR-202610-0001
+        mr_date:
+          type: string
+          format: date
+          example: 2026-10-30
+        item_code:
+          type: string
+          example: RM-STL-304
+        item_name:
+          type: string
+          example: Stainless Steel Sheet 304 (1.5mm)
+        category:
+          type: string
+          example: Raw Material
+        stock_at_trigger:
+          type: number
+          example: 110.00
+        re_order_level:
+          type: number
+          example: 225.00
+        order_qty:
+          type: number
+          description: Equals ROQ (Actual MAC)
+          example: 150.00
+        lead_time_days:
+          type: integer
+          example: 15
+        expected_delivery_date:
+          type: string
+          format: date
+          example: 2026-11-14
+        status:
+          type: string
+          example: Pending Approval
+
+    AutoMRBatchResponse:
+      type: object
+      properties:
+        evaluated_items:
+          type: integer
+          example: 8
+        requisitions_created:
+          type: integer
+          example: 7
+        timestamp:
+          type: string
+          example: 2026-10-30T15:15:00Z
+        created_mrs:
+          type: array
+          items:
+            $ref: '#/components/schemas/AutoMRRecord'
+
+    AIAnalysisRequest:
+      type: object
+      required:
+        - item_code
+        - dynamic_mac
+        - actual_mac
+        - lead_time_days
+      properties:
+        item_code:
+          type: string
+          example: RM-STL-304
+        dynamic_mac:
+          type: number
+          example: 150.00
+        actual_mac:
+          type: number
+          example: 150.00
+        lead_time_days:
+          type: integer
+          example: 15
+        available_stock:
+          type: number
+          example: 110.00
+
+    AIAnalysisResponse:
+      type: object
+      properties:
+        urgency_level:
+          type: string
+          enum: [CRITICAL, WATCHLIST, STABLE]
+          example: CRITICAL
+        variance_detected:
+          type: boolean
+          example: false
+        risk_summary:
+          type: string
+          example: Stock (110) has fallen below Reorder Level (225). Without ordering 150 units now, stockout will occur in 22 days.
+        recommended_action:
+          type: string
+          example: Issue Auto MR for 150 Sheets immediately.
+        gemini_justification_note:
+          type: string
+          example: Reorder validated against 6-month consumption stability. Vendor lead time of 15 days matches current burn rate buffer.

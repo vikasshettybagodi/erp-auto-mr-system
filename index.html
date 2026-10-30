@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ERP Auto Reorder & Material Requisition (MR) System</title>
+  <title>ERP Auto Reorder & Material Requisition (MR) System — Aristo Profiles</title>
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Chart.js -->
@@ -53,16 +53,20 @@
         </div>
         <div>
           <h1 class="text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2">
-            ERP Inventory Auto-Reorder & MR Engine
+            ERP Inventory Auto-Reorder & MR Engine — Aristo Profiles
             <span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 border border-indigo-200">v2.4 Production</span>
           </h1>
-          <p class="text-xs text-slate-500">Autonomous Requisition Planning • Dynamic Consumption vs Stores Actual MAC</p>
+          <p class="text-xs text-slate-500">Autonomous Requisition Planning • Stores Updated Items Active</p>
         </div>
       </div>
       <div class="flex items-center space-x-2.5">
         <button onclick="openSupabaseModal()" id="btnSupabaseStatus" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 transition shadow-xs">
           <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
           <span>Supabase Cloud (eaghclpnofetupxkblir)</span>
+        </button>
+        <button onclick="reloadFromCSV()" title="Re-read Stores_Update_Template.csv now" class="inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-300 rounded-lg shadow-sm hover:bg-emerald-100 transition">
+          <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+          Reload from CSV
         </button>
         <button onclick="downloadStoresTemplate()" class="inline-flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg shadow-sm hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-brand-500 transition">
           <i data-lucide="download" class="w-4 h-4 text-slate-500"></i>
@@ -634,111 +638,125 @@
 
   <!-- Application Logic -->
   <script>
-    // Initial Master Dataset (Simulating ERP Inventory with 6 Months Consumption)
+    // YOUR STORES ITEMS — Loaded from Stores_Update_Template.csv
+    // Updated by Stores team. All MR calculations use Actual MAC and Lead Time from this data.
     const DEFAULT_ITEMS = [
       {
         id: 1,
-        code: "RM-STL-304",
-        name: "Stainless Steel Sheet 304 (1.5mm)",
-        category: "Raw Material",
-        uom: "Sheet",
-        consumptionHistory: [140, 155, 148, 162, 150, 145], // Last 6 months consumption (M-6 to M-1)
-        actualMAC: 150, // Manual Stores entry
-        leadTime: 15,   // LT in days
-        onHand: 110,
+        code: "15-ARISTO-12185",
+        name: "Vertical Profile C Champagne ED 5.5mtr CKRU0010",
+        category: "Profile",
+        uom: "Nos",
+        consumptionHistory: [950, 1020, 980, 1000, 970, 1010],
+        actualMAC: 900,
+        leadTime: 30,
+        onHand: 600,
         onOrder: 0,
-        unitCost: 2850
+        unitCost: 0
       },
       {
         id: 2,
-        code: "HDW-HNG-SLM",
-        name: "Soft-Close Hydraulic Hinge 3D",
-        category: "Hardware",
-        uom: "Pairs",
-        consumptionHistory: [420, 390, 410, 430, 400, 410],
-        actualMAC: 420,
-        leadTime: 30, // 30 days
-        onHand: 350,
-        onOrder: 100,
-        unitCost: 145
+        code: "15-ARISTO-12265",
+        name: "Top Frame C Champagne ED 4.6mtr CKRU0004",
+        category: "Profile",
+        uom: "Nos",
+        consumptionHistory: [240, 255, 230, 260, 245, 250],
+        actualMAC: 225,
+        leadTime: 30,
+        onHand: 200,
+        onOrder: 0,
+        unitCost: 0
       },
       {
         id: 3,
-        code: "PKG-BOX-5PLY",
-        name: "Corrugated Carton Box 5-Ply (Large)",
-        category: "Packaging",
+        code: "15-ARISTO-12235",
+        name: "Bottom Frame C Champagne ED 4.6mtr CKRU0006",
+        category: "Profile",
         uom: "Nos",
-        consumptionHistory: [900, 850, 920, 1100, 950, 980],
-        actualMAC: 1000,
-        leadTime: 10, // 10 days
-        onHand: 650,
+        consumptionHistory: [240, 255, 230, 260, 245, 250],
+        actualMAC: 225,
+        leadTime: 30,
+        onHand: 200,
         onOrder: 0,
-        unitCost: 42
+        unitCost: 0
       },
       {
         id: 4,
-        code: "CHM-ADH-PUR",
-        name: "PUR Edgebanding Adhesive Glue",
-        category: "Consumables",
-        uom: "Kg",
-        consumptionHistory: [80, 75, 85, 90, 82, 78],
-        actualMAC: 80,
-        leadTime: 45, // 45 days
-        onHand: 95,
+        code: "15-ARISTO-12240",
+        name: "Middle Frame C Champagne ED 4.6mtr CKRU0640",
+        category: "Profile",
+        uom: "Nos",
+        consumptionHistory: [480, 510, 460, 500, 490, 480],
+        actualMAC: 450,
+        leadTime: 30,
+        onHand: 300,
         onOrder: 0,
-        unitCost: 650
+        unitCost: 0
       },
       {
         id: 5,
-        code: "HDW-CHL-TELES",
-        name: "Telescopic Drawer Channel 20 Inch",
-        category: "Hardware",
-        uom: "Sets",
-        consumptionHistory: [250, 260, 240, 270, 280, 260],
-        actualMAC: 260,
-        leadTime: 20, // 20 days
-        onHand: 420,
+        code: "15-ARISTO-10940",
+        name: "Top Track Double C Champagne ED 5.4mtr CKRU0046",
+        category: "Profile",
+        uom: "Nos",
+        consumptionHistory: [340, 360, 320, 350, 330, 340],
+        actualMAC: 330,
+        leadTime: 30,
+        onHand: 100,
         onOrder: 0,
-        unitCost: 320
+        unitCost: 0
       },
       {
         id: 6,
-        code: "RM-ALU-PROF",
-        name: "Aluminum Profile Handle G-Type (3m)",
-        category: "Raw Material",
-        uom: "Bars",
-        consumptionHistory: [180, 210, 195, 205, 190, 220],
-        actualMAC: 200,
-        leadTime: 25, // 25 days
-        onHand: 160,
-        onOrder: 50,
-        unitCost: 580
+        code: "15-ARISTO-10170",
+        name: "Bottom Track C Double Champagne 5.4mtr CKRU0504",
+        category: "Profile",
+        uom: "Nos",
+        consumptionHistory: [340, 360, 320, 350, 330, 340],
+        actualMAC: 330,
+        leadTime: 30,
+        onHand: 100,
+        onOrder: 0,
+        unitCost: 0
       },
       {
         id: 7,
-        code: "CNS-BLD-CRB",
-        name: "Carbide Saw Blade 300mm",
-        category: "Consumables",
+        code: "25-LOCK-10095",
+        name: "Lock Champagne RL804",
+        category: "Lock",
         uom: "Nos",
-        consumptionHistory: [12, 10, 14, 11, 13, 12],
-        actualMAC: 12,
-        leadTime: 60, // 60 days
-        onHand: 8,
+        consumptionHistory: [460, 480, 440, 500, 460, 470],
+        actualMAC: 450,
+        leadTime: 60,
+        onHand: 500,
         onOrder: 0,
-        unitCost: 3400
+        unitCost: 0
       },
       {
         id: 8,
-        code: "PKG-STR-ROLL",
-        name: "Stretch Wrap Film Roll (500mm)",
-        category: "Packaging",
-        uom: "Roll",
-        consumptionHistory: [60, 55, 65, 70, 60, 50],
-        actualMAC: 60,
-        leadTime: 7, // 7 days
-        onHand: 85,
+        code: "16-DRFITTING-10310",
+        name: "Hole Cover Champagne AB53",
+        category: "Hardware",
+        uom: "Nos",
+        consumptionHistory: [290, 310, 280, 300, 295, 285],
+        actualMAC: 280,
+        leadTime: 30,
+        onHand: 1000,
         onOrder: 0,
-        unitCost: 480
+        unitCost: 0
+      },
+      {
+        id: 9,
+        code: "16-DRFITTING-10765",
+        name: "Weather Strip Bronze ST9*5-5P5L",
+        category: "Hardware",
+        uom: "Mtr",
+        consumptionHistory: [6200, 6500, 5800, 6100, 6000, 5900],
+        actualMAC: 6000,
+        leadTime: 30,
+        onHand: 7000,
+        onOrder: 0,
+        unitCost: 0
       }
     ];
 
@@ -747,19 +765,119 @@
     let materialRequisitions = [];
     let chartInstance = null;
 
-    // Load from LocalStorage or initialize
-    function initApp() {
-      const savedItems = localStorage.getItem('erp_auto_reorder_items');
-      const savedMRs = localStorage.getItem('erp_auto_mrs');
+    // Version key — bump this if you manually want to force a full reset
+    const DATA_VERSION = 'stores-v3-csv-live';
 
-      if (savedItems) {
-        items = JSON.parse(savedItems);
-      } else {
-        items = JSON.parse(JSON.stringify(DEFAULT_ITEMS));
+    // ─── CSV AUTO-LOADER ──────────────────────────────────────────────────────
+    // Reads Stores_Update_Template.csv from the same folder as this page.
+    // This runs every time the page loads so the app always reflects the
+    // latest file Stores has saved — no manual import needed.
+    async function loadFromCSV() {
+      try {
+        const response = await fetch('Stores_Update_Template.csv', { cache: 'no-store' });
+        if (!response.ok) return null; // Server not running or file missing — fall back to defaults
+        const text = await response.text();
+        const lines = text.trim().split('\n');
+        if (lines.length < 2) return null;
+
+        // Parse header row to find column positions (case-insensitive, partial match)
+        const headers = lines[0].split(',').map(h => h.replace(/"/g,'').trim().toUpperCase());
+        const findCol = (...keywords) => headers.findIndex(h => keywords.some(kw => h.includes(kw.toUpperCase())));
+
+        // Match column names in Stores_Update_Template.csv exactly:
+        // Item Code | Item Description | Category | UOM | Dynamic 6M MAC | Actual MAC | Lead Time Days | Current Physical Stock | Stores Remarks
+        const codeCol   = findCol('ITEM CODE', 'CODE');
+        const nameCol   = findCol('DESCRIPTION', 'ITEM DESC', 'NAME');
+        const catCol    = findCol('CATEGORY');
+        const uomCol    = findCol('UOM');
+        const dynMACCol = findCol('DYNAMIC', 'ERP CALCULATED');
+        const actMACCol = findCol('ACTUAL MAC', 'STORES INPUT', 'ACTUAL');
+        const ltCol     = findCol('LEAD TIME', 'LT DAYS', 'DAYS');
+        const stockCol  = findCol('CURRENT PHYSICAL', 'STOCK', 'ON HAND');
+
+        if (codeCol === -1) { console.warn('CSV: Item Code column not found'); return null; }
+        if (actMACCol === -1) { console.warn('CSV: Actual MAC column not found'); return null; }
+
+        // Simple CSV row parser (handles values without embedded commas)
+        const splitRow = line => line.split(',').map(v => v.replace(/^"|"$/g,'').trim());
+
+        const parsed = [];
+        for (let i = 1; i < lines.length; i++) {
+          const row = splitRow(lines[i]);
+          const cell = idx => (idx !== -1 && row[idx] !== undefined) ? row[idx] : '';
+
+          const code = cell(codeCol);
+          if (!code) continue;
+
+          const actualMAC = parseFloat(cell(actMACCol)) || 0;
+          const leadTime  = parseInt(cell(ltCol))       || 30;
+          const onHand    = parseFloat(cell(stockCol))  || 0;
+          const dynMAC    = parseFloat(cell(dynMACCol)) || actualMAC;
+          const category  = cell(catCol)  || 'General';
+          const uom       = cell(uomCol)  || 'Nos';
+          const name      = cell(nameCol) || code;
+
+          // Keep existing consumption history for chart continuity if item already loaded
+          const existing = (items || []).find(it => it.code === code);
+          const history  = existing
+            ? existing.consumptionHistory
+            : Array(6).fill(Math.round(dynMAC || actualMAC));
+
+          parsed.push({
+            id:                 existing ? existing.id : (Date.now() + i),
+            code,
+            name,
+            category,
+            uom,
+            consumptionHistory: history,
+            actualMAC,
+            leadTime,
+            onHand,
+            onOrder:   existing ? (existing.onOrder  || 0) : 0,
+            unitCost:  existing ? (existing.unitCost || 0) : 0
+          });
+        }
+        return parsed.length > 0 ? parsed : null;
+      } catch (e) {
+        console.warn('CSV auto-load skipped (server not running?):', e.message);
+        return null;
       }
+    }
 
-      if (savedMRs) {
-        materialRequisitions = JSON.parse(savedMRs);
+    // Load from LocalStorage or initialize, then attempt CSV sync
+    async function initApp() {
+      const savedMRs   = localStorage.getItem('erp_auto_mrs');
+      const savedItems = localStorage.getItem('erp_auto_reorder_items');
+      const savedVer   = localStorage.getItem('erp_data_version');
+
+      // Restore saved MRs (these persist across reloads)
+      materialRequisitions = savedMRs ? JSON.parse(savedMRs) : [];
+
+      // Start with saved items or defaults while CSV loads
+      items = savedItems && savedVer === DATA_VERSION
+              ? JSON.parse(savedItems)
+              : JSON.parse(JSON.stringify(DEFAULT_ITEMS));
+
+      // Attempt to load live data from Stores_Update_Template.csv
+      const csvItems = await loadFromCSV();
+      if (csvItems) {
+        // Merge: preserve onOrder (PO in-flight) from saved items if same code
+        const savedMap = {};
+        (savedItems && savedVer === DATA_VERSION ? JSON.parse(savedItems) : [])
+          .forEach(it => { savedMap[it.code] = it; });
+
+        items = csvItems.map(csvItem => {
+          const prev = savedMap[csvItem.code];
+          return {
+            ...csvItem,
+            onOrder: prev ? (prev.onOrder || 0) : 0,
+            unitCost: prev ? (prev.unitCost || 0) : 0,
+          };
+        });
+
+        persistData();
+        localStorage.setItem('erp_data_version', DATA_VERSION);
+        console.log(`✅ Loaded ${items.length} items from Stores_Update_Template.csv`);
       }
 
       populateCategoryFilter();
@@ -1891,8 +2009,8 @@ END;`;
     }
 
     // Initialize on page load
-    window.onload = function() {
-      initApp();
+    window.onload = async function() {
+      await initApp();
       initSupabase();
     };
   </script>

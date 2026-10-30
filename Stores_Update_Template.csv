@@ -1,9 +1,10 @@
 Item Code,Item Description,Category,UOM,Dynamic 6M MAC (ERP Calculated),Actual MAC (Stores Input),Lead Time Days (Stores Input),Current Physical Stock,Stores Remarks
-RM-STL-304,Stainless Steel Sheet 304 (1.5mm),Raw Material,Sheet,150.00,150,15,110,Stores to review Actual MAC & LT
-HDW-HNG-SLM,Soft-Close Hydraulic Hinge 3D,Hardware,Pairs,410.00,420,30,350,Stores to review Actual MAC & LT
-PKG-BOX-5PLY,Corrugated Carton Box 5-Ply (Large),Packaging,Nos,950.00,1000,10,650,Stores to review Actual MAC & LT
-CHM-ADH-PUR,PUR Edgebanding Adhesive Glue,Consumables,Kg,81.67,80,45,95,Stores to review Actual MAC & LT
-HDW-CHL-TELES,Telescopic Drawer Channel 20 Inch,Hardware,Sets,260.00,260,20,420,Stores to review Actual MAC & LT
-RM-ALU-PROF,Aluminum Profile Handle G-Type (3m),Raw Material,Bars,200.00,200,25,160,Stores to review Actual MAC & LT
-CNS-BLD-CRB,Carbide Saw Blade 300mm,Consumables,Nos,12.00,12,60,8,Stores to review Actual MAC & LT
-PKG-STR-ROLL,Stretch Wrap Film Roll (500mm),Packaging,Roll,60.00,60,7,85,Stores to review Actual MAC & LT
+15-ARISTO-12185,Vertical Profile C Champagne ED 5.5mtr CKRU0010,Profile,Nos,1000,900,30,600,Stores to review Actual MAC & LT
+15-ARISTO-12265,Top Frame C Champagne ED 4.6mtr CKRU0004,Profile,Nos,250,225,30,200,Stores to review Actual MAC & LT
+15-ARISTO-12235,Bottom Frame C Champagne ED 4.6mtr CKRU0006,Profile,Nos,250,225,30,200,Stores to review Actual MAC & LT
+15-ARISTO-12240,Middle Frame C Champagne ED 4.6mtr CKRU0640,Profile,Nos,500,450,30,300,Stores to review Actual MAC & LT
+15-ARISTO-10940,Top Track Double C Champagne ED 5.4mtr CKRU0046,Profile,Nos,350,330,30,100,Stores to review Actual MAC & LT
+15-ARISTO-10170,Bottom Track C Double Champagne 5.4mtr CKRU0504,Profile,Nos,350,330,30,100,Stores to review Actual MAC & LT
+25-LOCK-10095,Lock Champagne RL804,Lock,Nos,500,450,60,500,Stores to review Actual MAC & LT
+16-DRFITTING-10310,Hole Cover Champagne AB53,Hardware,Nos,300,280,30,1000,Stores to review Actual MAC & LT
+16-DRFITTING-10765,Weather Strip Bronze ST9*5-5P5L,Hardware,Mtr,7200,6000,30,7000,Stores to review Actual MAC & LT

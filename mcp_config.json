@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "erp-reorder-engine": {
+      "command": "python",
+      "args": [
+        "C:\\Users\\Vikas\\OneDrive\\Desktop\\Antigravity Code\\Automation of MR for Procurement\\mcp_server.py"
+      ],
+      "env": {
+        "ERP_ENVIRONMENT": "production"
+      }
+    },
+    "erp-reorder-engine-node": {
+      "command": "node",
+      "args": [
+        "C:\\Users\\Vikas\\OneDrive\\Desktop\\Antigravity Code\\Automation of MR for Procurement\\mcp_server.js"
+      ]
+    }
+  }
+}

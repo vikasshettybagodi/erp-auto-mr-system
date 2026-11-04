@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
 """
 ERP Inventory Auto-Reorder & Material Requisition (MR) - Model Context Protocol (MCP) Server
-Standard: MCP Specification (2024-11-05 / 2025-03-26) over Stdio Transport
-
-Exposes 7 Tools, 2 Resources, and 1 Prompt for AI agents (Antigravity, Claude, Cursor)
-to evaluate stock, execute ERP replenishment math, and autonomously trigger Material Requisitions.
+Standard: MCP Specification over Stdio Transport
+Configured with Operational Aristo & Door Fittings Inventory Dataset
 """
 
 import sys
@@ -12,102 +10,121 @@ import json
 import datetime
 from typing import Any, Dict, List
 
-# In-memory inventory state initialized with your 8 baseline items
+# Operational Daily Inventory DB (9 Active SKUs)
 INVENTORY_DB = [
     {
-        "item_code": "RM-STL-304",
-        "item_description": "Stainless Steel Sheet 304 (1.5mm)",
-        "category": "Raw Material",
-        "uom": "Sheet",
-        "consumption_history_6m": [140, 155, 148, 162, 150, 145],
-        "actual_mac": 150.0,
-        "lead_time_days": 15,
-        "physical_stock": 110.0,
-        "pending_po_qty": 0.0
-    },
-    {
-        "item_code": "HDW-HNG-SLM",
-        "item_description": "Soft-Close Hydraulic Hinge 3D",
-        "category": "Hardware",
-        "uom": "Pairs",
-        "consumption_history_6m": [420, 390, 410, 430, 400, 410],
-        "actual_mac": 420.0,
+        "item_code": "15-ARISTO-12185",
+        "item_description": "Vertical Profile C Champagne ED 5.5mtr CKRU0010",
+        "category": "Profile",
+        "uom": "Nos",
+        "consumption_history_6m": [1050, 980, 1020, 990, 1010, 950],
+        "actual_mac": 900.0,
         "lead_time_days": 30,
-        "physical_stock": 350.0,
-        "pending_po_qty": 100.0
+        "physical_stock": 600.0,
+        "pending_po_qty": 0.0,
+        "stores_remarks": "Stores to review Actual MAC & LT"
     },
     {
-        "item_code": "PKG-BOX-5PLY",
-        "item_description": "Corrugated Carton Box 5-Ply (Large)",
-        "category": "Packaging",
+        "item_code": "15-ARISTO-12265",
+        "item_description": "Top Frame C Champagne ED 4.6mtr CKRU0004",
+        "category": "Profile",
         "uom": "Nos",
-        "consumption_history_6m": [900, 850, 920, 1100, 950, 980],
-        "actual_mac": 1000.0,
-        "lead_time_days": 10,
-        "physical_stock": 650.0,
-        "pending_po_qty": 0.0
+        "consumption_history_6m": [260, 240, 255, 245, 250, 250],
+        "actual_mac": 225.0,
+        "lead_time_days": 30,
+        "physical_stock": 200.0,
+        "pending_po_qty": 0.0,
+        "stores_remarks": "Stores to review Actual MAC & LT"
     },
     {
-        "item_code": "CHM-ADH-PUR",
-        "item_description": "PUR Edgebanding Adhesive Glue",
-        "category": "Consumables",
-        "uom": "Kg",
-        "consumption_history_6m": [80, 75, 85, 90, 82, 78],
-        "actual_mac": 80.0,
-        "lead_time_days": 45,
-        "physical_stock": 95.0,
-        "pending_po_qty": 0.0
-    },
-    {
-        "item_code": "HDW-CHL-TELES",
-        "item_description": "Telescopic Drawer Channel 20 Inch",
-        "category": "Hardware",
-        "uom": "Sets",
-        "consumption_history_6m": [250, 260, 240, 270, 280, 260],
-        "actual_mac": 260.0,
-        "lead_time_days": 20,
-        "physical_stock": 420.0,
-        "pending_po_qty": 0.0
-    },
-    {
-        "item_code": "RM-ALU-PROF",
-        "item_description": "Aluminum Profile Handle G-Type (3m)",
-        "category": "Raw Material",
-        "uom": "Bars",
-        "consumption_history_6m": [180, 210, 195, 205, 190, 220],
-        "actual_mac": 200.0,
-        "lead_time_days": 25,
-        "physical_stock": 160.0,
-        "pending_po_qty": 50.0
-    },
-    {
-        "item_code": "CNS-BLD-CRB",
-        "item_description": "Carbide Saw Blade 300mm",
-        "category": "Consumables",
+        "item_code": "15-ARISTO-12235",
+        "item_description": "Bottom Frame C Champagne ED 4.6mtr CKRU0006",
+        "category": "Profile",
         "uom": "Nos",
-        "consumption_history_6m": [12, 10, 14, 11, 13, 12],
-        "actual_mac": 12.0,
+        "consumption_history_6m": [260, 240, 255, 245, 250, 250],
+        "actual_mac": 225.0,
+        "lead_time_days": 30,
+        "physical_stock": 200.0,
+        "pending_po_qty": 0.0,
+        "stores_remarks": "Stores to review Actual MAC & LT"
+    },
+    {
+        "item_code": "15-ARISTO-12240",
+        "item_description": "Middle Frame C Champagne ED 4.6mtr CKRU0640",
+        "category": "Profile",
+        "uom": "Nos",
+        "consumption_history_6m": [510, 490, 520, 480, 500, 500],
+        "actual_mac": 450.0,
+        "lead_time_days": 30,
+        "physical_stock": 300.0,
+        "pending_po_qty": 0.0,
+        "stores_remarks": "Stores to review Actual MAC & LT"
+    },
+    {
+        "item_code": "15-ARISTO-10940",
+        "item_description": "Top Track Double C Champagne ED 5.4mtr CKRU0046",
+        "category": "Profile",
+        "uom": "Nos",
+        "consumption_history_6m": [360, 340, 350, 355, 345, 350],
+        "actual_mac": 330.0,
+        "lead_time_days": 30,
+        "physical_stock": 100.0,
+        "pending_po_qty": 0.0,
+        "stores_remarks": "Stores to review Actual MAC & LT"
+    },
+    {
+        "item_code": "15-ARISTO-10170",
+        "item_description": "Bottom Track C Double Champagne 5.4mtr CKRU0504",
+        "category": "Profile",
+        "uom": "Nos",
+        "consumption_history_6m": [360, 340, 350, 355, 345, 350],
+        "actual_mac": 330.0,
+        "lead_time_days": 30,
+        "physical_stock": 100.0,
+        "pending_po_qty": 0.0,
+        "stores_remarks": "Stores to review Actual MAC & LT"
+    },
+    {
+        "item_code": "25-LOCK-10095",
+        "item_description": "Lock Champagne RL804",
+        "category": "Lock",
+        "uom": "Nos",
+        "consumption_history_6m": [520, 480, 510, 490, 500, 500],
+        "actual_mac": 450.0,
         "lead_time_days": 60,
-        "physical_stock": 8.0,
-        "pending_po_qty": 0.0
+        "physical_stock": 500.0,
+        "pending_po_qty": 0.0,
+        "stores_remarks": "Stores to review Actual MAC & LT"
     },
     {
-        "item_code": "PKG-STR-ROLL",
-        "item_description": "Stretch Wrap Film Roll (500mm)",
-        "category": "Packaging",
-        "uom": "Roll",
-        "consumption_history_6m": [60, 55, 65, 70, 60, 50],
-        "actual_mac": 60.0,
-        "lead_time_days": 7,
-        "physical_stock": 85.0,
-        "pending_po_qty": 0.0
+        "item_code": "16-DRFITTING-10310",
+        "item_description": "Hole Cover Champagne AB53",
+        "category": "Hardware",
+        "uom": "Nos",
+        "consumption_history_6m": [310, 290, 305, 295, 300, 300],
+        "actual_mac": 280.0,
+        "lead_time_days": 30,
+        "physical_stock": 1000.0,
+        "pending_po_qty": 0.0,
+        "stores_remarks": "Stores to review Actual MAC & LT"
+    },
+    {
+        "item_code": "16-DRFITTING-10765",
+        "item_description": "Weather Strip Bronze ST9*5-5P5L",
+        "category": "Hardware",
+        "uom": "Mtr",
+        "consumption_history_6m": [7300, 7100, 7250, 7150, 7200, 7200],
+        "actual_mac": 6000.0,
+        "lead_time_days": 30,
+        "physical_stock": 7000.0,
+        "pending_po_qty": 0.0,
+        "stores_remarks": "Stores to review Actual MAC & LT"
     }
 ]
 
 MR_REGISTER: List[Dict[str, Any]] = []
 
 def compute_metrics(item: Dict[str, Any]) -> Dict[str, Any]:
-    """Computes exact ERP formulas: LTD, SS, ROL, ROQ, Available Stock."""
     history = item.get("consumption_history_6m", [])
     dynamic_mac = round(sum(history) / len(history), 2) if history else 0.0
     actual_mac = float(item["actual_mac"])
@@ -124,6 +141,7 @@ def compute_metrics(item: Dict[str, Any]) -> Dict[str, Any]:
     
     available_stock = round(float(item["physical_stock"]) + float(item.get("pending_po_qty", 0.0)), 2)
     is_critical = available_stock <= rol
+    deficit_qty = round(rol - available_stock, 2) if is_critical else 0.0
     variance_pct = round(((actual_mac - dynamic_mac) / dynamic_mac) * 100, 1) if dynamic_mac else 0.0
 
     return {
@@ -134,14 +152,11 @@ def compute_metrics(item: Dict[str, Any]) -> Dict[str, Any]:
         "re_order_level": rol,
         "re_order_qty": roq,
         "available_stock": available_stock,
+        "deficit_qty": deficit_qty,
         "variance_pct": variance_pct,
         "is_critical": is_critical,
         "urgency_status": "CRITICAL - ORDER NOW" if is_critical else ("WATCHLIST" if available_stock <= rol * 1.25 else "SUFFICIENT")
     }
-
-# =========================================================================
-# MCP PROTOCOL HANDLERS
-# =========================================================================
 
 def get_tools_list():
     return [
@@ -167,7 +182,7 @@ def get_tools_list():
                 "properties": {
                     "item_code": {
                         "type": "string",
-                        "description": "Unique material code (e.g. RM-STL-304)"
+                        "description": "Unique material code (e.g. 15-ARISTO-12185)"
                     }
                 },
                 "required": ["item_code"]
@@ -180,7 +195,7 @@ def get_tools_list():
                 "type": "object",
                 "properties": {
                     "item_code": {"type": "string", "description": "Material code"},
-                    "actual_mac": {"type": "number", "description": "New Actual MAC (Stores manual monthly consumption)"},
+                    "actual_mac": {"type": "number", "description": "New Actual MAC"},
                     "lead_time_days": {"type": "integer", "description": "New supplier lead time in days"},
                     "physical_stock": {"type": "number", "description": "New physical stock quantity"}
                 },
@@ -220,7 +235,7 @@ def get_tools_list():
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "mr_number": {"type": "string", "description": "Requisition Number (e.g. MR-202610-0001)"},
+                    "mr_number": {"type": "string", "description": "Requisition Number (e.g. MR-202611-0001)"},
                     "status": {"type": "string", "enum": ["Approved", "PO Issued", "Rejected"]},
                     "po_number": {"type": "string", "description": "Vendor PO number (required if status is 'PO Issued')"}
                 },
@@ -294,7 +309,6 @@ def handle_call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
         for item in INVENTORY_DB:
             metrics = compute_metrics(item)
             if metrics["is_critical"]:
-                # Check if pending MR already exists
                 exists = any(m["item_code"] == item["item_code"] and m["status"] in ["Pending Approval", "Approved"] for m in MR_REGISTER)
                 if not exists:
                     seq = len([m for m in MR_REGISTER if m["mr_number"].startswith(prefix)]) + 1
@@ -309,11 +323,11 @@ def handle_call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
                         "item_name": item["item_description"],
                         "stock_at_trigger": metrics["available_stock"],
                         "re_order_level": metrics["re_order_level"],
-                        "requisition_qty": metrics["re_order_qty"], # ROQ = Actual MAC
+                        "requisition_qty": metrics["re_order_qty"],
                         "lead_time_days": metrics["lead_time_days"],
                         "expected_delivery_date": deliv_date.isoformat(),
                         "status": "Pending Approval",
-                        "notes": f"Auto MR triggered: Available Stock ({metrics['available_stock']}) <= ROL ({metrics['re_order_level']})"
+                        "notes": f"Auto MR triggered: Stock ({metrics['available_stock']}) <= ROL ({metrics['re_order_level']}). Deficit: {metrics['deficit_qty']}."
                     }
                     MR_REGISTER.append(record)
                     created.append(record)
@@ -342,7 +356,6 @@ def handle_call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
         mr["status"] = new_status
         if po_no:
             mr["po_number"] = po_no
-            # Increase pending PO stock
             item = next((it for it in INVENTORY_DB if it["item_code"] == mr["item_code"]), None)
             if item:
                 item["pending_po_qty"] = item.get("pending_po_qty", 0.0) + mr["requisition_qty"]
@@ -376,7 +389,6 @@ def handle_call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
     return {"isError": True, "content": [{"type": "text", "text": f"Unknown tool: {name}"}]}
 
 def main():
-    """Main JSON-RPC Stdio loop."""
     for line in sys.stdin:
         line = line.strip()
         if not line:

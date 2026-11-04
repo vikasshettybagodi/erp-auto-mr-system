@@ -2,100 +2,119 @@
 /**
  * ERP Inventory Auto-Reorder & Material Requisition (MR) - Model Context Protocol (MCP) Server
  * Standard: MCP Specification over Stdio Transport
- * 
- * Works out-of-the-box with Node.js (v18+) without requiring external npm install.
+ * Configured with Operational Aristo & Door Fittings Inventory Dataset
  */
 
 const readline = require('readline');
 
 let inventoryDB = [
   {
-    item_code: "RM-STL-304",
-    item_description: "Stainless Steel Sheet 304 (1.5mm)",
-    category: "Raw Material",
-    uom: "Sheet",
-    consumption_history_6m: [140, 155, 148, 162, 150, 145],
-    actual_mac: 150.0,
-    lead_time_days: 15,
-    physical_stock: 110.0,
-    pending_po_qty: 0.0
-  },
-  {
-    item_code: "HDW-HNG-SLM",
-    item_description: "Soft-Close Hydraulic Hinge 3D",
-    category: "Hardware",
-    uom: "Pairs",
-    consumption_history_6m: [420, 390, 410, 430, 400, 410],
-    actual_mac: 420.0,
+    item_code: "15-ARISTO-12185",
+    item_description: "Vertical Profile C Champagne ED 5.5mtr CKRU0010",
+    category: "Profile",
+    uom: "Nos",
+    consumption_history_6m: [1050, 980, 1020, 990, 1010, 950],
+    actual_mac: 900.0,
     lead_time_days: 30,
-    physical_stock: 350.0,
-    pending_po_qty: 100.0
+    physical_stock: 600.0,
+    pending_po_qty: 0.0,
+    stores_remarks: "Stores to review Actual MAC & LT"
   },
   {
-    item_code: "PKG-BOX-5PLY",
-    item_description: "Corrugated Carton Box 5-Ply (Large)",
-    category: "Packaging",
+    item_code: "15-ARISTO-12265",
+    item_description: "Top Frame C Champagne ED 4.6mtr CKRU0004",
+    category: "Profile",
     uom: "Nos",
-    consumption_history_6m: [900, 850, 920, 1100, 950, 980],
-    actual_mac: 1000.0,
-    lead_time_days: 10,
-    physical_stock: 650.0,
-    pending_po_qty: 0.0
+    consumption_history_6m: [260, 240, 255, 245, 250, 250],
+    actual_mac: 225.0,
+    lead_time_days: 30,
+    physical_stock: 200.0,
+    pending_po_qty: 0.0,
+    stores_remarks: "Stores to review Actual MAC & LT"
   },
   {
-    item_code: "CHM-ADH-PUR",
-    item_description: "PUR Edgebanding Adhesive Glue",
-    category: "Consumables",
-    uom: "Kg",
-    consumption_history_6m: [80, 75, 85, 90, 82, 78],
-    actual_mac: 80.0,
-    lead_time_days: 45,
-    physical_stock: 95.0,
-    pending_po_qty: 0.0
-  },
-  {
-    item_code: "HDW-CHL-TELES",
-    item_description: "Telescopic Drawer Channel 20 Inch",
-    category: "Hardware",
-    uom: "Sets",
-    consumption_history_6m: [250, 260, 240, 270, 280, 260],
-    actual_mac: 260.0,
-    lead_time_days: 20,
-    physical_stock: 420.0,
-    pending_po_qty: 0.0
-  },
-  {
-    item_code: "RM-ALU-PROF",
-    item_description: "Aluminum Profile Handle G-Type (3m)",
-    category: "Raw Material",
-    uom: "Bars",
-    consumption_history_6m: [180, 210, 195, 205, 190, 220],
-    actual_mac: 200.0,
-    lead_time_days: 25,
-    physical_stock: 160.0,
-    pending_po_qty: 50.0
-  },
-  {
-    item_code: "CNS-BLD-CRB",
-    item_description: "Carbide Saw Blade 300mm",
-    category: "Consumables",
+    item_code: "15-ARISTO-12235",
+    item_description: "Bottom Frame C Champagne ED 4.6mtr CKRU0006",
+    category: "Profile",
     uom: "Nos",
-    consumption_history_6m: [12, 10, 14, 11, 13, 12],
-    actual_mac: 12.0,
+    consumption_history_6m: [260, 240, 255, 245, 250, 250],
+    actual_mac: 225.0,
+    lead_time_days: 30,
+    physical_stock: 200.0,
+    pending_po_qty: 0.0,
+    stores_remarks: "Stores to review Actual MAC & LT"
+  },
+  {
+    item_code: "15-ARISTO-12240",
+    item_description: "Middle Frame C Champagne ED 4.6mtr CKRU0640",
+    category: "Profile",
+    uom: "Nos",
+    consumption_history_6m: [510, 490, 520, 480, 500, 500],
+    actual_mac: 450.0,
+    lead_time_days: 30,
+    physical_stock: 300.0,
+    pending_po_qty: 0.0,
+    stores_remarks: "Stores to review Actual MAC & LT"
+  },
+  {
+    item_code: "15-ARISTO-10940",
+    item_description: "Top Track Double C Champagne ED 5.4mtr CKRU0046",
+    category: "Profile",
+    uom: "Nos",
+    consumption_history_6m: [360, 340, 350, 355, 345, 350],
+    actual_mac: 330.0,
+    lead_time_days: 30,
+    physical_stock: 100.0,
+    pending_po_qty: 0.0,
+    stores_remarks: "Stores to review Actual MAC & LT"
+  },
+  {
+    item_code: "15-ARISTO-10170",
+    item_description: "Bottom Track C Double Champagne 5.4mtr CKRU0504",
+    category: "Profile",
+    uom: "Nos",
+    consumption_history_6m: [360, 340, 350, 355, 345, 350],
+    actual_mac: 330.0,
+    lead_time_days: 30,
+    physical_stock: 100.0,
+    pending_po_qty: 0.0,
+    stores_remarks: "Stores to review Actual MAC & LT"
+  },
+  {
+    item_code: "25-LOCK-10095",
+    item_description: "Lock Champagne RL804",
+    category: "Lock",
+    uom: "Nos",
+    consumption_history_6m: [520, 480, 510, 490, 500, 500],
+    actual_mac: 450.0,
     lead_time_days: 60,
-    physical_stock: 8.0,
-    pending_po_qty: 0.0
+    physical_stock: 500.0,
+    pending_po_qty: 0.0,
+    stores_remarks: "Stores to review Actual MAC & LT"
   },
   {
-    item_code: "PKG-STR-ROLL",
-    item_description: "Stretch Wrap Film Roll (500mm)",
-    category: "Packaging",
-    uom: "Roll",
-    consumption_history_6m: [60, 55, 65, 70, 60, 50],
-    actual_mac: 60.0,
-    lead_time_days: 7,
-    physical_stock: 85.0,
-    pending_po_qty: 0.0
+    item_code: "16-DRFITTING-10310",
+    item_description: "Hole Cover Champagne AB53",
+    category: "Hardware",
+    uom: "Nos",
+    consumption_history_6m: [310, 290, 305, 295, 300, 300],
+    actual_mac: 280.0,
+    lead_time_days: 30,
+    physical_stock: 1000.0,
+    pending_po_qty: 0.0,
+    stores_remarks: "Stores to review Actual MAC & LT"
+  },
+  {
+    item_code: "16-DRFITTING-10765",
+    item_description: "Weather Strip Bronze ST9*5-5P5L",
+    category: "Hardware",
+    uom: "Mtr",
+    consumption_history_6m: [7300, 7100, 7250, 7150, 7200, 7200],
+    actual_mac: 6000.0,
+    lead_time_days: 30,
+    physical_stock: 7000.0,
+    pending_po_qty: 0.0,
+    stores_remarks: "Stores to review Actual MAC & LT"
   }
 ];
 
@@ -113,6 +132,7 @@ function computeMetrics(item) {
   const roq = actualMac;
   const availableStock = Math.round(((Number(item.physical_stock) || 0) + (Number(item.pending_po_qty) || 0)) * 100) / 100;
   const isCritical = availableStock <= rol;
+  const deficitQty = isCritical ? Math.round((rol - availableStock) * 100) / 100 : 0;
 
   return {
     ...item,
@@ -122,6 +142,7 @@ function computeMetrics(item) {
     re_order_level: rol,
     re_order_qty: roq,
     available_stock: availableStock,
+    deficit_qty: deficitQty,
     is_critical: isCritical,
     urgency_status: isCritical ? "CRITICAL - ORDER NOW" : (availableStock <= rol * 1.25 ? "WATCHLIST" : "SUFFICIENT")
   };
@@ -144,7 +165,7 @@ const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        item_code: { type: "string", description: "Material code (e.g. RM-STL-304)" }
+        item_code: { type: "string", description: "Material code (e.g. 15-ARISTO-12185)" }
       },
       required: ["item_code"]
     }

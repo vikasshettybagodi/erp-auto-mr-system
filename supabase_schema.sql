@@ -245,50 +245,59 @@ CREATE POLICY "Allow full access to erp_auto_mr_header" ON public.erp_auto_mr_he
 CREATE POLICY "Allow full access to erp_auto_mr_lines" ON public.erp_auto_mr_lines FOR ALL USING (true) WITH CHECK (true);
 
 -- =========================================================================================
--- 9. INITIAL SEED DATA (8 SKUs with historical consumption & stock)
+-- 9. INITIAL SEED DATA (9 Aristo & Door Fitting Operational SKUs)
 -- =========================================================================================
 INSERT INTO public.erp_item_reorder_master 
 (item_code, item_description, category, uom, actual_mac, lead_time_days, stores_remarks)
 VALUES
-('RM-STL-304', 'Stainless Steel Sheet 304 (1.5mm)', 'Raw Material', 'Sheet', 150.0000, 15, 'Standard mill procurement'),
-('HDW-HNG-SLM', 'Soft-Close Hydraulic Hinge 3D', 'Hardware', 'Pairs', 420.0000, 30, 'Imported fittings'),
-('PKG-BOX-5PLY', 'Corrugated Carton Box 5-Ply (Large)', 'Packaging', 'Nos', 1000.0000, 10, 'Local packaging supplier'),
-('CHM-ADH-PUR', 'PUR Edgebanding Adhesive Glue', 'Consumables', 'Kg', 80.0000, 45, 'Chemical drums'),
-('HDW-CHL-TELES', 'Telescopic Drawer Channel 20 Inch', 'Hardware', 'Sets', 260.0000, 20, 'Hardware vendor'),
-('RM-ALU-PROF', 'Aluminum Profile Handle G-Type (3m)', 'Raw Material', 'Bars', 200.0000, 25, 'Extrusion plant'),
-('CNS-BLD-CRB', 'Carbide Saw Blade 300mm', 'Consumables', 'Nos', 12.0000, 60, 'Specialized tooling'),
-('PKG-STR-ROLL', 'Stretch Wrap Film Roll (500mm)', 'Packaging', 'Roll', 60.0000, 7, 'Stores buffer stock')
+('15-ARISTO-12185', 'Vertical Profile C Champagne ED 5.5mtr CKRU0010', 'Profile', 'Nos', 900.0000, 30, 'Stores to review Actual MAC & LT'),
+('15-ARISTO-12265', 'Top Frame C Champagne ED 4.6mtr CKRU0004', 'Profile', 'Nos', 225.0000, 30, 'Stores to review Actual MAC & LT'),
+('15-ARISTO-12235', 'Bottom Frame C Champagne ED 4.6mtr CKRU0006', 'Profile', 'Nos', 225.0000, 30, 'Stores to review Actual MAC & LT'),
+('15-ARISTO-12240', 'Middle Frame C Champagne ED 4.6mtr CKRU0640', 'Profile', 'Nos', 450.0000, 30, 'Stores to review Actual MAC & LT'),
+('15-ARISTO-10940', 'Top Track Double C Champagne ED 5.4mtr CKRU0046', 'Profile', 'Nos', 330.0000, 30, 'Stores to review Actual MAC & LT'),
+('15-ARISTO-10170', 'Bottom Track C Double Champagne 5.4mtr CKRU0504', 'Profile', 'Nos', 330.0000, 30, 'Stores to review Actual MAC & LT'),
+('25-LOCK-10095', 'Lock Champagne RL804', 'Lock', 'Nos', 450.0000, 60, 'Stores to review Actual MAC & LT'),
+('16-DRFITTING-10310', 'Hole Cover Champagne AB53', 'Hardware', 'Nos', 280.0000, 30, 'Stores to review Actual MAC & LT'),
+('16-DRFITTING-10765', 'Weather Strip Bronze ST9*5-5P5L', 'Hardware', 'Mtr', 6000.0000, 30, 'Stores to review Actual MAC & LT')
 ON CONFLICT (item_code) DO NOTHING;
 
 -- Initial Current Stock
 INSERT INTO public.erp_current_stock (item_code, physical_on_hand, pending_po_qty, allocated_reserved)
 VALUES
-('RM-STL-304', 110.0000, 0.0000, 0.0000),      -- ROL = 225 -> CRITICAL! (Triggers MR)
-('HDW-HNG-SLM', 350.0000, 100.0000, 0.0000),    -- Available = 450, ROL = 840 -> CRITICAL! (Triggers MR)
-('PKG-BOX-5PLY', 650.0000, 0.0000, 0.0000),     -- Available = 650, ROL = 1333.33 -> CRITICAL! (Triggers MR)
-('CHM-ADH-PUR', 95.0000, 0.0000, 0.0000),       -- Available = 95, ROL = 200 -> CRITICAL! (Triggers MR)
-('HDW-CHL-TELES', 420.0000, 0.0000, 0.0000),    -- Available = 420, ROL = 433.33 -> CRITICAL! (Triggers MR)
-('RM-ALU-PROF', 160.0000, 50.0000, 0.0000),     -- Available = 210, ROL = 366.67 -> CRITICAL! (Triggers MR)
-('CNS-BLD-CRB', 8.0000, 0.0000, 0.0000),        -- Available = 8, ROL = 36 -> CRITICAL! (Triggers MR)
-('PKG-STR-ROLL', 85.0000, 0.0000, 0.0000)       -- Available = 85, ROL = 74 -> HEALTHY! (No MR)
+('15-ARISTO-12185', 600.0000, 0.0000, 0.0000),      -- ROL = 1800 -> CRITICAL! (Deficit: 1200)
+('15-ARISTO-12265', 200.0000, 0.0000, 0.0000),      -- ROL = 450 -> CRITICAL! (Deficit: 250)
+('15-ARISTO-12235', 200.0000, 0.0000, 0.0000),      -- ROL = 450 -> CRITICAL! (Deficit: 250)
+('15-ARISTO-12240', 300.0000, 0.0000, 0.0000),      -- ROL = 900 -> CRITICAL! (Deficit: 600)
+('15-ARISTO-10940', 100.0000, 0.0000, 0.0000),      -- ROL = 660 -> CRITICAL! (Deficit: 560)
+('15-ARISTO-10170', 100.0000, 0.0000, 0.0000),      -- ROL = 660 -> CRITICAL! (Deficit: 560)
+('25-LOCK-10095', 500.0000, 0.0000, 0.0000),        -- ROL = 1350 -> CRITICAL! (Deficit: 850)
+('16-DRFITTING-10310', 1000.0000, 0.0000, 0.0000),  -- ROL = 560 -> HEALTHY / SUFFICIENT (Stock: 1000)
+('16-DRFITTING-10765', 7000.0000, 0.0000, 0.0000)   -- ROL = 12000 -> CRITICAL! (Deficit: 5000)
 ON CONFLICT (item_code) DO NOTHING;
 
 -- Seed historical monthly issues for the past 6 months to compute dynamic MAC
 INSERT INTO public.erp_stock_ledger_issues (item_code, issue_date, issue_quantity, department)
 VALUES
-('RM-STL-304', CURRENT_DATE - INTERVAL '150 days', 140, 'Fabrication'),
-('RM-STL-304', CURRENT_DATE - INTERVAL '120 days', 155, 'Fabrication'),
-('RM-STL-304', CURRENT_DATE - INTERVAL '90 days', 148, 'Fabrication'),
-('RM-STL-304', CURRENT_DATE - INTERVAL '60 days', 162, 'Fabrication'),
-('RM-STL-304', CURRENT_DATE - INTERVAL '30 days', 150, 'Fabrication'),
-('RM-STL-304', CURRENT_DATE - INTERVAL '5 days', 145, 'Fabrication'),
+('15-ARISTO-12185', CURRENT_DATE - INTERVAL '150 days', 1050, 'Assembly'),
+('15-ARISTO-12185', CURRENT_DATE - INTERVAL '120 days', 980, 'Assembly'),
+('15-ARISTO-12185', CURRENT_DATE - INTERVAL '90 days', 1020, 'Assembly'),
+('15-ARISTO-12185', CURRENT_DATE - INTERVAL '60 days', 990, 'Assembly'),
+('15-ARISTO-12185', CURRENT_DATE - INTERVAL '30 days', 1010, 'Assembly'),
+('15-ARISTO-12185', CURRENT_DATE - INTERVAL '5 days', 950, 'Assembly'),
 
-('HDW-HNG-SLM', CURRENT_DATE - INTERVAL '150 days', 420, 'Assembly'),
-('HDW-HNG-SLM', CURRENT_DATE - INTERVAL '120 days', 390, 'Assembly'),
-('HDW-HNG-SLM', CURRENT_DATE - INTERVAL '90 days', 410, 'Assembly'),
-('HDW-HNG-SLM', CURRENT_DATE - INTERVAL '60 days', 430, 'Assembly'),
-('HDW-HNG-SLM', CURRENT_DATE - INTERVAL '30 days', 400, 'Assembly'),
-('HDW-HNG-SLM', CURRENT_DATE - INTERVAL '5 days', 410, 'Assembly');
+('15-ARISTO-12265', CURRENT_DATE - INTERVAL '150 days', 260, 'Assembly'),
+('15-ARISTO-12265', CURRENT_DATE - INTERVAL '120 days', 240, 'Assembly'),
+('15-ARISTO-12265', CURRENT_DATE - INTERVAL '90 days', 255, 'Assembly'),
+('15-ARISTO-12265', CURRENT_DATE - INTERVAL '60 days', 245, 'Assembly'),
+('15-ARISTO-12265', CURRENT_DATE - INTERVAL '30 days', 250, 'Assembly'),
+('15-ARISTO-12265', CURRENT_DATE - INTERVAL '5 days', 250, 'Assembly'),
+
+('16-DRFITTING-10765', CURRENT_DATE - INTERVAL '150 days', 7300, 'Assembly'),
+('16-DRFITTING-10765', CURRENT_DATE - INTERVAL '120 days', 7100, 'Assembly'),
+('16-DRFITTING-10765', CURRENT_DATE - INTERVAL '90 days', 7250, 'Assembly'),
+('16-DRFITTING-10765', CURRENT_DATE - INTERVAL '60 days', 7150, 'Assembly'),
+('16-DRFITTING-10765', CURRENT_DATE - INTERVAL '30 days', 7200, 'Assembly'),
+('16-DRFITTING-10765', CURRENT_DATE - INTERVAL '5 days', 7200, 'Assembly');
 
 -- Calculate initial dynamic MAC
 SELECT public.fn_calculate_dynamic_mac_6m();

@@ -292,8 +292,27 @@
           </table>
         </div>
         <div class="px-4 py-3 bg-slate-50 border-t border-slate-200 flex justify-between items-center text-xs text-slate-500">
-          <div>
-            Showing <span id="showingCount" class="font-semibold text-slate-700">0</span> of <span id="totalFilterCount" class="font-semibold text-slate-700">0</span> items
+          <div class="flex items-center gap-3">
+            <span>Showing <span id="showingCount" class="font-semibold text-slate-700">0</span> of <span id="totalFilterCount" class="font-semibold text-slate-700">0</span> items</span>
+            <div class="flex items-center gap-1 text-[11px] bg-white border border-slate-200 rounded-lg p-0.5">
+              <span class="px-1.5 text-slate-400">Rows:</span>
+              <select id="pageSizeSelect" onchange="changePageSize(this.value)" class="bg-transparent font-medium text-slate-700 focus:outline-none cursor-pointer">
+                <option value="50">50</option>
+                <option value="100">100</option>
+                <option value="250">250</option>
+                <option value="1000">1,000</option>
+                <option value="99999">All</option>
+              </select>
+            </div>
+            <div id="paginationControls" class="flex items-center gap-1">
+              <button onclick="prevPage()" id="btnPrevPage" class="px-2 py-1 bg-white border border-slate-200 rounded text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed">
+                &larr; Prev
+              </button>
+              <span id="pageInfoText" class="px-2 font-mono text-slate-600">Page 1</span>
+              <button onclick="nextPage()" id="btnNextPage" class="px-2 py-1 bg-white border border-slate-200 rounded text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed">
+                Next &rarr;
+              </button>
+            </div>
           </div>
           <div class="flex items-center gap-4">
             <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span> Stock ≤ ROL (Auto MR Triggered)</span>
@@ -318,7 +337,11 @@
           </button>
           <button onclick="exportMRRegisterToExcel()" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg shadow-sm transition">
             <i data-lucide="file-spreadsheet" class="w-4 h-4 text-emerald-600"></i>
-            Export MRs to Excel (ERP Format)
+            Export Excel
+          </button>
+          <button onclick="triggerEmailMRToVikas()" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-sm transition" title="Generate Excel & Email directly to vikas@aristoindia.com">
+            <i data-lucide="mail" class="w-4 h-4 text-indigo-200"></i>
+            Email MR Excel to vikas@aristoindia.com
           </button>
         </div>
       </div>
@@ -1100,12 +1123,29 @@
         return matchesSearch && matchesCat && matchesStatus;
       });
 
-      document.getElementById('showingCount').textContent = filtered.length;
+      const totalFiltered = filtered.length;
       document.getElementById('totalFilterCount').textContent = items.length;
+
+      // Calculate Pagination
+      totalPages = Math.max(1, Math.ceil(totalFiltered / pageSize));
+      if (currentPage > totalPages) currentPage = totalPages;
+      if (currentPage < 1) currentPage = 1;
+
+      const startIndex = (currentPage - 1) * pageSize;
+      const endIndex = Math.min(startIndex + pageSize, totalFiltered);
+      const paginatedItems = filtered.slice(startIndex, endIndex);
+
+      document.getElementById('showingCount').textContent = `${totalFiltered === 0 ? 0 : startIndex + 1}-${endIndex} of ${totalFiltered}`;
+      const pageInfo = document.getElementById('pageInfoText');
+      if (pageInfo) pageInfo.textContent = `Page ${currentPage} of ${totalPages}`;
+      const prevBtn = document.getElementById('btnPrevPage');
+      if (prevBtn) prevBtn.disabled = currentPage <= 1;
+      const nextBtn = document.getElementById('btnNextPage');
+      if (nextBtn) nextBtn.disabled = currentPage >= totalPages;
 
       tbody.innerHTML = '';
 
-      if (filtered.length === 0) {
+      if (paginatedItems.length === 0) {
         tbody.innerHTML = `
           <tr>
             <td colspan="12" class="py-8 text-center text-slate-400">
@@ -1117,7 +1157,7 @@
         return;
       }
 
-      filtered.forEach(item => {
+      paginatedItems.forEach(item => {
         const calc = calculateMetrics(item);
 
         // Status Badge
@@ -1508,6 +1548,101 @@
       XLSX.utils.book_append_sheet(wb, ws, 'Inventory_Reorder_Master');
       XLSX.writeFile(wb, 'ERP_Inventory_Reorder_Master_Export.xlsx');
       showToast('Inventory Master exported to Excel!', 'success');
+    }
+
+    // ==========================================
+    // PAGINATION FOR 1,000+ SKUs
+    // ==========================================
+    let currentPage = 1;
+    let pageSize = 50;
+    let totalPages = 1;
+
+    function changePageSize(val) {
+      pageSize = parseInt(val, 10);
+      currentPage = 1;
+      renderInventoryTable();
+    }
+
+    function prevPage() {
+      if (currentPage > 1) {
+        currentPage--;
+        renderInventoryTable();
+      }
+    }
+
+    function nextPage() {
+      if (currentPage < totalPages) {
+        currentPage++;
+        renderInventoryTable();
+      }
+    }
+
+    // ==========================================
+    // EMAIL MR EXCEL TO VIKAS@ARISTOINDIA.COM
+    // ==========================================
+    function triggerEmailMRToVikas() {
+      if (materialRequisitions.length === 0) {
+        if (confirm('No active Material Requisitions generated yet.\n\nWould you like to evaluate your 1,000+ SKUs and generate Auto MRs for critical items right now?')) {
+          runAutoMRBatch();
+        } else {
+          return;
+        }
+      }
+
+      if (materialRequisitions.length === 0) {
+        alert('All items have sufficient stock (Current Stock > ROL). No critical items require Material Requisitions at this moment!');
+        return;
+      }
+
+      const todayStr = new Date().toISOString().split('T')[0];
+      const filename = `Aristo_Auto_MR_Register_${todayStr}.xlsx`;
+
+      // 1. Generate formatted Excel
+      const excelRows = materialRequisitions.map(mr => ({
+        'MR Number': mr.mrNumber,
+        'Date': mr.date,
+        'Item Code': mr.itemCode,
+        'Item Description': mr.itemName,
+        'Category': mr.category,
+        'UOM': mr.uom,
+        'Stock at Trigger': mr.stockAtTrigger,
+        'Re-Order Level (ROL)': mr.rol,
+        'Requisition Qty (ROQ)': mr.orderQty,
+        'Lead Time (Days)': mr.leadTime,
+        'Expected Delivery Date': mr.expectedDeliveryDate,
+        'Department': 'Stores / Material Planning',
+        'Status': mr.status,
+        'Justification / Notes': mr.notes
+      }));
+
+      const ws = XLSX.utils.json_to_sheet(excelRows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Critical_Auto_MRs');
+      XLSX.writeFile(wb, filename);
+
+      // 2. Prepare Email to vikas@aristoindia.com
+      const recipient = 'vikas@aristoindia.com';
+      const subject = encodeURIComponent(`[URGENT] Automated Material Requisitions — Aristo Operations (${materialRequisitions.length} Critical SKUs)`);
+
+      let body = `Dear Vikas,\n\nThe ERP Auto-Reorder Engine has completed the evaluation across your operational inventory (1,000+ SKUs).\n\n`;
+      body += `🚨 ${materialRequisitions.length} Critical Items have reached or dropped below their Re-Order Level (Stock <= ROL).\n`;
+      body += `Automated Material Requisitions have been triggered for immediate procurement.\n\n`;
+      body += `Top Requisitions Summary:\n`;
+      materialRequisitions.slice(0, 12).forEach(mr => {
+        body += `• ${mr.mrNumber}: ${mr.itemCode} | ${mr.itemName} | Stock: ${mr.stockAtTrigger} ${mr.uom} | ROL: ${mr.rol} | ROQ: ${mr.orderQty} ${mr.uom} | LT: ${mr.leadTime}d\n`;
+      });
+      if (materialRequisitions.length > 12) {
+        body += `...and ${materialRequisitions.length - 12} additional critical items in the attached register.\n`;
+      }
+      body += `\n📎 The official procurement Excel spreadsheet (${filename}) has been downloaded to your computer.\nPlease attach it to this email and process for PO issuance.\n\n`;
+      body += `Best regards,\nAristo Stores & Material Planning Automated Engine`;
+
+      const mailtoUrl = `mailto:${recipient}?subject=${subject}&body=${encodeURIComponent(body)}`;
+
+      // Open email client
+      window.open(mailtoUrl, '_blank');
+
+      showToast(`Excel downloaded (${filename}) & Email opened for ${recipient}!`, 'success');
     }
 
     function exportMRRegisterToExcel() {

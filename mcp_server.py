@@ -9,6 +9,10 @@ import sys
 import json
 import datetime
 from typing import Any, Dict, List
+import re
+import csv
+import io
+import urllib.request
 
 # Operational Daily Inventory DB (9 Active SKUs)
 INVENTORY_DB = [
@@ -254,6 +258,20 @@ def get_tools_list():
                 },
                 "required": ["mac", "lead_time_days", "current_stock"]
             }
+        },
+        {
+            "name": "sync_google_sheet",
+            "description": "Live sync Current Stock, Item Code, and Item Name directly from a Google Sheet URL (with 'Anyone with link can view' access).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "sheet_url": {
+                        "type": "string",
+                        "description": "Full Google Sheet sharing or viewer URL"
+                    }
+                },
+                "required": ["sheet_url"]
+            }
         }
     ]
 
@@ -385,6 +403,83 @@ def handle_call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
             "conclusion": f"Stock ({stock}) <= ROL ({rol}) -> TRIGGER AUTO MR FOR {roq} UNITS" if is_reorder else f"Stock ({stock}) > ROL ({rol}) -> STOCK ADEQUATE"
         }
         return {"content": [{"type": "text", "text": json.dumps(res, indent=2)}]}
+
+    elif name == "sync_google_sheet":
+        sheet_url = arguments.get("sheet_url", "").strip()
+        if not sheet_url:
+            return {"isError": True, "content": [{"type": "text", "text": "Missing sheet_url parameter."}]}
+        
+        m = re.search(r"/spreadsheets/d/([a-zA-Z0-9-_]+)", sheet_url)
+        if not m:
+            return {"isError": True, "content": [{"type": "text", "text": "Invalid Google Sheet URL format."}]}
+        sheet_id = m.group(1)
+        gid_m = re.search(r"[#&?]gid=([0-9]+)", sheet_url)
+        gid = gid_m.group(1) if gid_m else None
+        
+        csv_url = f"https://docs.google.com/spreadsheets/d/{sheet_id}/gviz/tq?tqx=out:csv"
+        if gid:
+            csv_url += f"&gid={gid}"
+            
+        try:
+            req = urllib.request.Request(csv_url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                csv_text = resp.read().decode("utf-8", errors="replace")
+                
+            reader = csv.reader(io.StringIO(csv_text))
+            rows = list(reader)
+            if len(rows) < 2:
+                return {"isError": True, "content": [{"type": "text", "text": "Google Sheet is empty or missing data rows."}]}
+                
+            headers = [h.strip().upper() for h in rows[0]]
+            def find_c(*keys):
+                for i, h in enumerate(headers):
+                    if any(k in h for k in keys):
+                        return i
+                return -1
+                
+            code_col = find_c("ITEM CODE", "ITEMCODE", "CODE", "SKU", "PART NO", "ITEM")
+            name_col = find_c("ITEM NAME", "DESCRIPTION", "NAME", "ITEM DESC")
+            stock_col = find_c("CURRENT STOCK", "PHYSICAL STOCK", "STOCK", "QTY", "QUANTITY", "ON HAND")
+            mac_col = find_c("ACTUAL MAC", "MAC", "MONTHLY CONSUMPTION")
+            lt_col = find_c("LEAD TIME", "LT DAYS", "DAYS")
+            
+            if code_col == -1 or stock_col == -1:
+                return {"isError": True, "content": [{"type": "text", "text": f"Google Sheet missing Item Code or Current Stock column. Found: {headers}"}]}
+                
+            updated = 0
+            for r in rows[1:]:
+                if len(r) <= code_col:
+                    continue
+                code = r[code_col].strip()
+                if not code:
+                    continue
+                raw_stock = r[stock_col].replace(",", "").strip() if len(r) > stock_col else "0"
+                try:
+                    stock_val = float(raw_stock)
+                except ValueError:
+                    stock_val = 0.0
+                    
+                item = next((it for it in INVENTORY_DB if it["item_code"].upper() == code.upper()), None)
+                if item:
+                    item["physical_stock"] = stock_val
+                    if name_col != -1 and len(r) > name_col and r[name_col].strip():
+                        item["item_description"] = r[name_col].strip()
+                    if mac_col != -1 and len(r) > mac_col and r[mac_col].strip():
+                        try: item["actual_mac"] = float(r[mac_col].replace(",", ""))
+                        except ValueError: pass
+                    if lt_col != -1 and len(r) > lt_col and r[lt_col].strip():
+                        try: item["lead_time_days"] = int(float(r[lt_col].replace(",", "")))
+                        except ValueError: pass
+                    updated += 1
+            
+            return {
+                "content": [{
+                    "type": "text",
+                    "text": f"Successfully synced {updated} items from Google Sheet! Live inventory database updated and re-evaluated."
+                }]
+            }
+        except Exception as e:
+            return {"isError": True, "content": [{"type": "text", "text": f"Failed to sync Google Sheet: {str(e)}. Ensure 'Anyone with the link can view' is enabled."}]}
 
     return {"isError": True, "content": [{"type": "text", "text": f"Unknown tool: {name}"}]}
 

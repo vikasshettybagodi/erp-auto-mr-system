@@ -60,6 +60,12 @@
         </div>
       </div>
       <div class="flex items-center space-x-2.5">
+        <button onclick="openGoogleSheetModal()" id="btnGoogleSheets" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 transition shadow-xs" title="Connect & live sync stock from your Google Sheet">
+          <svg class="w-4 h-4 text-emerald-700 flex-shrink-0" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 14H6v-2h6v2zm4-4H6v-2h10v2zm0-4H6V7h10v2z"/>
+          </svg>
+          <span id="gsheetStatusLabel">Google Sheet</span>
+        </button>
         <button onclick="openSupabaseModal()" id="btnSupabaseStatus" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 transition shadow-xs">
           <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
           <span>Supabase Cloud (eaghclpnofetupxkblir)</span>
@@ -633,6 +639,96 @@
       </div>
     </div>
   </div>
+  <!-- Google Sheet Sync Modal -->
+  <div id="googleSheetModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+    <div class="bg-white rounded-2xl max-w-xl w-full shadow-2xl overflow-hidden border border-slate-200">
+      <div class="px-6 py-4 bg-emerald-600 text-white flex justify-between items-center">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-white/20 flex items-center justify-center">
+            <svg class="w-5 h-5 text-white" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 14H6v-2h6v2zm4-4H6v-2h10v2zm0-4H6V7h10v2z"/>
+            </svg>
+          </div>
+          <div>
+            <h3 class="text-sm font-bold">Connect Google Sheets</h3>
+            <p class="text-[11px] text-emerald-100">Live sync for Current Stock, Item Code & Description</p>
+          </div>
+        </div>
+        <button onclick="closeGoogleSheetModal()" class="text-white/80 hover:text-white p-1 rounded-lg">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="p-6 space-y-4 text-xs">
+        <!-- 3 Simple Steps for Non-Coders -->
+        <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2">
+          <h4 class="font-bold text-slate-800 text-xs flex items-center gap-1.5">
+            <i data-lucide="info" class="w-4 h-4 text-emerald-600"></i>
+            How to get your Google Sheet Link (3 Simple Steps):
+          </h4>
+          <ol class="list-decimal list-inside space-y-1.5 text-slate-600 text-[11px] pl-1">
+            <li>Open your Google Sheet in your web browser.</li>
+            <li>Click the blue <strong class="text-slate-800">Share</strong> button in the top-right corner.</li>
+            <li>Under <span class="font-semibold text-slate-700">General access</span>, select <strong class="text-emerald-700">"Anyone with the link"</strong> (Viewer), then click <strong class="text-slate-800">Copy link</strong>.</li>
+          </ol>
+        </div>
+
+        <div>
+          <label class="block font-bold text-slate-800 mb-1">Paste your Google Sheet Link here:</label>
+          <input type="text" id="googleSheetUrlInput" placeholder="https://docs.google.com/spreadsheets/d/your-sheet-id/edit?usp=sharing"
+                 class="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-slate-900 font-mono text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+          <p class="text-[10px] text-slate-500 mt-1">Accepts any standard Google Sheets link or published CSV link.</p>
+        </div>
+
+        <div class="bg-emerald-50/80 border border-emerald-200 rounded-xl p-3 text-[11px] text-emerald-950 space-y-1.5">
+          <div class="font-bold flex items-center gap-1 text-emerald-900">
+            <i data-lucide="check" class="w-3.5 h-3.5 text-emerald-600"></i> Columns Automatically Recognized in your Sheet:
+          </div>
+          <div class="grid grid-cols-3 gap-2 pt-1 text-slate-700">
+            <div class="bg-white p-2 rounded-lg border border-emerald-200 text-center">
+              <span class="block font-bold text-emerald-800">Item Code</span>
+              <span class="text-[10px] text-slate-500">Matches SKU / Part No</span>
+            </div>
+            <div class="bg-white p-2 rounded-lg border border-emerald-200 text-center">
+              <span class="block font-bold text-emerald-800">Current Stock</span>
+              <span class="text-[10px] text-slate-500">Physical Stock / Qty</span>
+            </div>
+            <div class="bg-white p-2 rounded-lg border border-emerald-200 text-center">
+              <span class="block font-bold text-emerald-800">Item Name</span>
+              <span class="text-[10px] text-slate-500">or Description</span>
+            </div>
+          </div>
+          <p class="text-[10px] text-emerald-800/90 pt-0.5">
+            The app matches items by <strong>Item Code</strong>, updates the <strong>Current Stock</strong> live, and immediately recalculates ROL and Auto MR requirements.
+          </p>
+        </div>
+
+        <!-- Sync Feedback Status Box -->
+        <div id="gsheetStatusBox" class="hidden p-3 rounded-xl border text-[11px]"></div>
+
+        <div class="flex items-center gap-2 pt-1">
+          <input type="checkbox" id="gsheetAutoSyncCheck" class="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500">
+          <label for="gsheetAutoSyncCheck" class="text-slate-700 font-medium">Auto-sync stock every 5 minutes while this page is open</label>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
+          <button type="button" onclick="disconnectGoogleSheet()" class="px-3.5 py-2 font-medium text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg text-xs">
+            Disconnect Sheet
+          </button>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="closeGoogleSheetModal()" class="px-4 py-2 font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg text-xs">
+              Cancel
+            </button>
+            <button type="button" id="btnSyncGSheetNow" onclick="syncFromGoogleSheet()" class="px-4 py-2 font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-sm text-xs flex items-center gap-1.5">
+              <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+              <span>Sync Stock Now</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="fixed bottom-5 right-5 z-50 transform translate-y-20 opacity-0 transition duration-300 pointer-events-none">
     <div class="bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl flex items-center gap-3 text-xs border border-slate-700">
       <i id="toastIcon" data-lucide="check-circle" class="w-4 h-4 text-emerald-400"></i>
@@ -2013,6 +2109,247 @@ END;`;
     }
 
     // Initialize on page load
+    // ==========================================
+    // GOOGLE SHEETS LIVE SYNC INTEGRATION
+    // ==========================================
+    let gsheetSyncTimer = null;
+
+    function openGoogleSheetModal() {
+      const savedUrl = localStorage.getItem('erp_google_sheet_url') || '';
+      const autoSync = localStorage.getItem('erp_gsheet_autosync') === 'true';
+      const input = document.getElementById('googleSheetUrlInput');
+      if (input) input.value = savedUrl;
+      const check = document.getElementById('gsheetAutoSyncCheck');
+      if (check) check.checked = autoSync;
+      
+      const lastSync = localStorage.getItem('erp_gsheet_last_sync');
+      const box = document.getElementById('gsheetStatusBox');
+      if (lastSync && box) {
+        box.className = 'p-3 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-900 text-[11px] block';
+        box.innerHTML = `<span class="font-bold">Last Synced:</span> ${lastSync}`;
+      }
+
+      document.getElementById('googleSheetModal').classList.remove('hidden');
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function closeGoogleSheetModal() {
+      document.getElementById('googleSheetModal').classList.add('hidden');
+    }
+
+    function extractGoogleSheetCSVUrl(inputUrl) {
+      if (!inputUrl) return null;
+      let url = inputUrl.trim();
+      if (url.includes('/gviz/tq') || url.includes('/export?format=csv') || url.includes('output=csv')) {
+        return url;
+      }
+      const match = url.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+      if (!match) return null;
+      const sheetId = match[1];
+
+      let gid = null;
+      const gidMatch = url.match(/[#&?]gid=([0-9]+)/);
+      if (gidMatch) gid = gidMatch[1];
+
+      let csvUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:csv`;
+      if (gid) csvUrl += `&gid=${gid}`;
+      return csvUrl;
+    }
+
+    function parseCSVLine(line) {
+      const result = [];
+      let current = '';
+      let inQuotes = false;
+      for (let i = 0; i < line.length; i++) {
+        const char = line[i];
+        if (char === '"' || char === "'") {
+          if (inQuotes && line[i + 1] === char) {
+            current += char;
+            i++;
+          } else {
+            inQuotes = !inQuotes;
+          }
+        } else if (char === ',' && !inQuotes) {
+          result.push(current.trim());
+          current = '';
+        } else {
+          current += char;
+        }
+      }
+      result.push(current.trim());
+      return result;
+    }
+
+    async function syncFromGoogleSheet(silent = false) {
+      const input = document.getElementById('googleSheetUrlInput');
+      const url = (input ? input.value : '') || localStorage.getItem('erp_google_sheet_url') || '';
+      const box = document.getElementById('gsheetStatusBox');
+      const btn = document.getElementById('btnSyncGSheetNow');
+
+      if (!url.trim()) {
+        if (!silent) alert('Please paste your Google Sheet link first.');
+        return;
+      }
+
+      const csvUrl = extractGoogleSheetCSVUrl(url);
+      if (!csvUrl) {
+        if (!silent) alert('Invalid Google Sheet URL. Please copy the URL from your browser address bar.');
+        return;
+      }
+
+      if (btn) btn.disabled = true;
+      if (box && !silent) {
+        box.className = 'p-3 rounded-xl border border-blue-200 bg-blue-50 text-blue-900 text-[11px] block';
+        box.innerHTML = 'Connecting to Google Sheet and reading live stock...';
+      }
+
+      try {
+        const response = await fetch(csvUrl, { cache: 'no-store' });
+        if (!response.ok) {
+          throw new Error(`Google returned status ${response.status}. Ensure General Access is set to "Anyone with the link" (Viewer).`);
+        }
+        const text = await response.text();
+        const rawLines = text.split(/\r?\n/).filter(l => l.trim().length > 0);
+        if (rawLines.length < 2) {
+          throw new Error('Google Sheet appears to be empty or has no data rows.');
+        }
+
+        const headers = parseCSVLine(rawLines[0]).map(h => h.replace(/^["']|["']$/g, '').trim().toUpperCase());
+        const findCol = (...keywords) => headers.findIndex(h => keywords.some(kw => h.includes(kw.toUpperCase())));
+
+        const codeCol   = findCol('ITEM CODE', 'ITEMCODE', 'CODE', 'SKU', 'PART NO', 'PART NUMBER', 'ITEM');
+        const nameCol   = findCol('ITEM NAME', 'DESCRIPTION', 'ITEM DESC', 'NAME', 'PART NAME');
+        const stockCol  = findCol('CURRENT STOCK', 'PHYSICAL STOCK', 'STOCK', 'QTY', 'QUANTITY', 'ON HAND', 'CLOSING STOCK', 'BALANCE');
+        const actMACCol = findCol('ACTUAL MAC', 'STORES INPUT', 'ACTUAL', 'MAC', 'MONTHLY CONSUMPTION');
+        const ltCol     = findCol('LEAD TIME', 'LT DAYS', 'DAYS', 'LEAD TIME DAYS');
+
+        if (codeCol === -1) {
+          throw new Error(`Could not find an "Item Code" column in your Google Sheet. Found columns: ${headers.join(', ')}`);
+        }
+        if (stockCol === -1) {
+          throw new Error(`Could not find a "Current Stock" column in your Google Sheet. Found columns: ${headers.join(', ')}`);
+        }
+
+        let updatedCount = 0;
+        let addedCount = 0;
+        const nowStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+        for (let i = 1; i < rawLines.length; i++) {
+          const cells = parseCSVLine(rawLines[i]);
+          if (!cells[codeCol]) continue;
+
+          const itemCode = cells[codeCol].replace(/^["']|["']$/g, '').trim();
+          if (!itemCode) continue;
+
+          const cleanStockStr = stockCol !== -1 && cells[stockCol] ? cells[stockCol].replace(/[",\s]/g, '') : '0';
+          const newStock = parseFloat(cleanStockStr) || 0;
+          const newName = nameCol !== -1 && cells[nameCol] ? cells[nameCol].replace(/^["']|["']$/g, '').trim() : '';
+
+          const existing = items.find(it => it.code.toUpperCase() === itemCode.toUpperCase());
+          if (existing) {
+            existing.onHand = newStock;
+            if (newName) existing.name = newName;
+            if (actMACCol !== -1 && cells[actMACCol]) {
+              const parsedMAC = parseFloat(cells[actMACCol].replace(/[",\s]/g, ''));
+              if (!isNaN(parsedMAC) && parsedMAC > 0) existing.actualMAC = parsedMAC;
+            }
+            if (ltCol !== -1 && cells[ltCol]) {
+              const parsedLT = parseInt(cells[ltCol].replace(/[",\s]/g, ''), 10);
+              if (!isNaN(parsedLT) && parsedLT > 0) existing.leadTime = parsedLT;
+            }
+            updatedCount++;
+          } else {
+            const parsedMAC = actMACCol !== -1 && cells[actMACCol] ? (parseFloat(cells[actMACCol].replace(/[",\s]/g, '')) || 100) : 100;
+            const parsedLT = ltCol !== -1 && cells[ltCol] ? (parseInt(cells[ltCol].replace(/[",\s]/g, ''), 10) || 30) : 30;
+            items.push({
+              id: items.length + 1,
+              code: itemCode,
+              name: newName || itemCode,
+              category: 'General',
+              uom: 'Nos',
+              consumptionHistory: [parsedMAC, parsedMAC, parsedMAC, parsedMAC, parsedMAC, parsedMAC],
+              actualMAC: parsedMAC,
+              leadTime: parsedLT,
+              onHand: newStock,
+              onOrder: 0,
+              unitCost: 0
+            });
+            addedCount++;
+          }
+        }
+
+        localStorage.setItem('erp_google_sheet_url', url.trim());
+        const autoSyncChecked = document.getElementById('gsheetAutoSyncCheck') ? document.getElementById('gsheetAutoSyncCheck').checked : false;
+        localStorage.setItem('erp_gsheet_autosync', autoSyncChecked ? 'true' : 'false');
+        localStorage.setItem('erp_gsheet_last_sync', `${nowStr} (${updatedCount} updated, ${addedCount} new)`);
+
+        persistData();
+        populateCategoryFilter();
+        renderAll();
+
+        const btnLabel = document.getElementById('gsheetStatusLabel');
+        if (btnLabel) btnLabel.textContent = `Google Sheet (Synced ${nowStr})`;
+
+        const successMsg = `Synced ${updatedCount} items from Google Sheet! (Current Stock updated live)`;
+        if (box) {
+          box.className = 'p-3 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-900 text-[11px] block';
+          box.innerHTML = `<span class="font-bold text-emerald-800">Sync Successful:</span> ${successMsg} at ${nowStr}.`;
+        }
+
+        showToast(successMsg, 'success');
+        setupGoogleSheetAutoSync();
+      } catch (err) {
+        console.error('Google Sheet sync error:', err);
+        const errMsg = err.message || 'Network error fetching Google Sheet';
+        if (box) {
+          box.className = 'p-3 rounded-xl border border-rose-200 bg-rose-50 text-rose-900 text-[11px] block';
+          box.innerHTML = `<span class="font-bold text-rose-800">Connection Failed:</span> ${errMsg}<br><br><span class="text-rose-700 font-semibold">Quick Fix:</span> In Google Sheets, click the blue <strong>Share</strong> button (top-right), and ensure <strong>General access</strong> is set to <strong>"Anyone with the link"</strong> (Viewer).`;
+        }
+        if (!silent) {
+          alert(`Google Sheet Sync Note:\n\n${errMsg}\n\nPlease verify that your Google Sheet has sharing set to "Anyone with the link can view".`);
+        }
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    function disconnectGoogleSheet() {
+      localStorage.removeItem('erp_google_sheet_url');
+      localStorage.removeItem('erp_gsheet_autosync');
+      localStorage.removeItem('erp_gsheet_last_sync');
+      if (gsheetSyncTimer) {
+        clearInterval(gsheetSyncTimer);
+        gsheetSyncTimer = null;
+      }
+      const input = document.getElementById('googleSheetUrlInput');
+      if (input) input.value = '';
+      const check = document.getElementById('gsheetAutoSyncCheck');
+      if (check) check.checked = false;
+      const box = document.getElementById('gsheetStatusBox');
+      if (box) {
+        box.className = 'p-3 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 text-[11px] block';
+        box.innerHTML = 'Google Sheet disconnected. Local and CSV data will be used.';
+      }
+      const btnLabel = document.getElementById('gsheetStatusLabel');
+      if (btnLabel) btnLabel.textContent = 'Google Sheet';
+      showToast('Google Sheet disconnected', 'info');
+    }
+
+    function setupGoogleSheetAutoSync() {
+      if (gsheetSyncTimer) {
+        clearInterval(gsheetSyncTimer);
+        gsheetSyncTimer = null;
+      }
+      const autoSync = localStorage.getItem('erp_gsheet_autosync') === 'true';
+      const savedUrl = localStorage.getItem('erp_google_sheet_url');
+      if (autoSync && savedUrl) {
+        gsheetSyncTimer = setInterval(() => {
+          console.log('Auto-syncing from Google Sheet...');
+          syncFromGoogleSheet(true);
+        }, 5 * 60 * 1000);
+      }
+    }
+
     window.onload = async function() {
       await initApp();
       initSupabase();

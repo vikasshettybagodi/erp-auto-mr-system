@@ -224,7 +224,9 @@ def test_web_app_components():
         ("Stores V4 Aristo Dataset", "stores-v4-aristo-live"),
         ("CSV Auto-loader", "loadFromCSV"),
         ("Actual MAC Formula (LTD = MAC * LT / 30)", "actualMAC * (leadTime / 30)"),
-        ("Re-Order Level Formula (ROL = LTD + SS)", "ltd + ss")
+        ("Re-Order Level Formula (ROL = LTD + SS)", "ltd + ss"),
+        ("Google Sheets Sync Modal & Button", "googleSheetModal"),
+        ("Google Sheets Live Sync Engine", "syncFromGoogleSheet")
     ]
     
     all_ok = True

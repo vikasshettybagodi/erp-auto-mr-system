@@ -1310,6 +1310,9 @@
     function runAutoMRBatch() {
       let createdCount = 0;
       const today = new Date().toISOString().split('T')[0];
+      const dateCompact = today.replace(/-/g, '');
+      // ONE SINGLE MR NUMBER FOR ALL ITEMS IN THIS REQUISITION BATCH
+      const singleMRNumber = `MR-${dateCompact}-001`;
 
       items.forEach(item => {
         const calc = calculateMetrics(item);
@@ -1319,11 +1322,13 @@
           // Check if an active open MR already exists for this item to prevent duplicate requisitions
           const existingMR = materialRequisitions.find(m => m.itemCode === item.code && (m.status === 'Pending Approval' || m.status === 'Approved'));
           if (!existingMR) {
+            createdCount++;
             const expDate = new Date();
             expDate.setDate(expDate.getDate() + calc.leadTime);
 
             const mrRecord = {
-              mrNumber: `MR-${new Date().getFullYear()}${String(new Date().getMonth() + 1).padStart(2, '0')}-${String(materialRequisitions.length + 1).padStart(4, '0')}`,
+              mrNumber: singleMRNumber,
+              lineNo: createdCount,
               date: today,
               itemCode: item.code,
               itemName: item.name,
@@ -1335,11 +1340,10 @@
               leadTime: calc.leadTime,
               expectedDeliveryDate: expDate.toISOString().split('T')[0],
               status: 'Pending Approval',
-              notes: `Autonomous ERP Reorder triggered. Stock (${calc.availableStock}) <= ROL (${calc.rol}). Order Frequency: 1 Month.`
+              notes: `Consolidated Requisition Document ${singleMRNumber} (Line ${createdCount}). Stock (${calc.availableStock}) <= ROL (${calc.rol}).`
             };
 
             materialRequisitions.push(mrRecord);
-            createdCount++;
           }
         }
       });
@@ -1595,11 +1599,13 @@
       }
 
       const todayStr = new Date().toISOString().split('T')[0];
-      const filename = `Aristo_Auto_MR_Register_${todayStr}.xlsx`;
+      const singleMR = materialRequisitions[0] ? materialRequisitions[0].mrNumber : `MR-${todayStr.replace(/-/g, '')}-001`;
+      const filename = `Aristo_Consolidated_MR_${singleMR}.xlsx`;
 
-      // 1. Generate formatted Excel
-      const excelRows = materialRequisitions.map(mr => ({
-        'MR Number': mr.mrNumber,
+      // 1. Generate formatted Excel with Single MR Number and Line Numbers
+      const excelRows = materialRequisitions.map((mr, idx) => ({
+        'MR Number': singleMR,
+        'Line No': mr.lineNo || (idx + 1),
         'Date': mr.date,
         'Item Code': mr.itemCode,
         'Item Description': mr.itemName,
@@ -1617,19 +1623,21 @@
 
       const ws = XLSX.utils.json_to_sheet(excelRows);
       const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'Critical_Auto_MRs');
+      XLSX.utils.book_append_sheet(wb, ws, 'Consolidated_MR');
       XLSX.writeFile(wb, filename);
 
       // 2. Prepare Email to vikas@aristoindia.com
       const recipient = 'vikas@aristoindia.com';
-      const subject = encodeURIComponent(`[URGENT] Automated Material Requisitions — Aristo Operations (${materialRequisitions.length} Critical SKUs)`);
+      const subject = encodeURIComponent(`[WEEKLY MR] Consolidated Material Requisition ${singleMR} — Aristo Operations (${materialRequisitions.length} Critical SKUs)`);
 
-      let body = `Dear Vikas,\n\nThe ERP Auto-Reorder Engine has completed the evaluation across your operational inventory (1,000+ SKUs).\n\n`;
-      body += `🚨 ${materialRequisitions.length} Critical Items have reached or dropped below their Re-Order Level (Stock <= ROL).\n`;
-      body += `Automated Material Requisitions have been triggered for immediate procurement.\n\n`;
-      body += `Top Requisitions Summary:\n`;
-      materialRequisitions.slice(0, 12).forEach(mr => {
-        body += `• ${mr.mrNumber}: ${mr.itemCode} | ${mr.itemName} | Stock: ${mr.stockAtTrigger} ${mr.uom} | ROL: ${mr.rol} | ROQ: ${mr.orderQty} ${mr.uom} | LT: ${mr.leadTime}d\n`;
+      let body = `Dear Vikas,\n\nThe weekly automated inventory scan has evaluated your operational master of 1,000+ SKUs.\n\n`;
+      body += `🚨 Consolidated Requisition Document: ${singleMR}\n`;
+      body += `Total Critical Items Included: ${materialRequisitions.length} SKUs (Current Stock <= ROL).\n`;
+      body += `All items are grouped under this single MR number for unified procurement.\n\n`;
+      body += `Requisition Line Items Summary (${singleMR}):\n`;
+      materialRequisitions.slice(0, 15).forEach((mr, idx) => {
+        const line = mr.lineNo || (idx + 1);
+        body += `• Line ${line} | ${mr.itemCode} | ${mr.itemName} | Stock: ${mr.stockAtTrigger} ${mr.uom} | ROL: ${mr.rol} | ROQ: ${mr.orderQty} ${mr.uom} | LT: ${mr.leadTime}d\n`;
       });
       if (materialRequisitions.length > 12) {
         body += `...and ${materialRequisitions.length - 12} additional critical items in the attached register.\n`;

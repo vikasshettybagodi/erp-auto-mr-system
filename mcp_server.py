@@ -320,7 +320,7 @@ def handle_call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
 
     elif name == "run_auto_mr_generation":
         today = datetime.date.today()
-        prefix = f"MR-{today.strftime('%Y%m')}-"
+        batch_mr_no = f"MR-{today.strftime('%Y%m%d')}-001"
         dept = arguments.get("department", "Stores / Material Planning")
         created = []
 
@@ -329,12 +329,12 @@ def handle_call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
             if metrics["is_critical"]:
                 exists = any(m["item_code"] == item["item_code"] and m["status"] in ["Pending Approval", "Approved"] for m in MR_REGISTER)
                 if not exists:
-                    seq = len([m for m in MR_REGISTER if m["mr_number"].startswith(prefix)]) + 1
-                    mr_no = f"{prefix}{seq:04d}"
+                    line_no = len(created) + 1
                     deliv_date = today + datetime.timedelta(days=metrics["lead_time_days"])
 
                     record = {
-                        "mr_number": mr_no,
+                        "mr_number": batch_mr_no,
+                        "line_no": line_no,
                         "mr_date": today.isoformat(),
                         "department": dept,
                         "item_code": item["item_code"],

@@ -1,7 +1,6 @@
 """
-Aristo India - Automated Material Requisition (MR) & Email Service
-Scale: 1,000+ SKUs
-Direct Integration: Google Sheets -> Auto MR Generation -> Excel Export -> Email Dispatch to vikas@aristoindia.com
+Aristo India - Automated Inventory Replenishment & Material Request Generation Service
+Complies with official Aristo Material Request voucher format.
 """
 
 import os
@@ -20,53 +19,42 @@ from email import encoders
 try:
     import openpyxl
     from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
-    from openpyxl.utils import get_column_letter
     OPENPYXL_AVAILABLE = True
 except ImportError:
     OPENPYXL_AVAILABLE = False
 
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_RECIPIENT = "vikas@aristoindia.com"
+EMAIL_SUBJECT = "Automated Inventory Replenishment & Material Request Generation"
+COMPANY_NAME = "KBROS ARISTO PVT. LTD. BANGALORE"
+REQUESTED_BY = "VIKAS B"
+TARGET_WAREHOUSE = "Aristo Main Warehouse -\nKAPL-BLR"
+
+def get_fiscal_year(date=None):
+    if not date:
+        date = datetime.date.today()
+    year = date.year
+    if date.month >= 4:
+        return f"{year % 100:02d}-{(year + 1) % 100:02d}"
+    else:
+        return f"{(year - 1) % 100:02d}:{year % 100:02d}"
 
 def extract_google_sheet_csv_url(sheet_url: str) -> str:
-    """Converts standard Google Sheet browser URL to live CSV export URL."""
     url = sheet_url.strip()
     if "/gviz/tq" in url or "export?format=csv" in url or "output=csv" in url:
         return url
     m = re.search(r"/spreadsheets/d/([a-zA-Z0-9-_]+)", url)
     if not m:
-        raise ValueError("Invalid Google Sheet URL. Could not locate spreadsheet ID.")
+        raise ValueError("Invalid Google Sheet URL.")
     sheet_id = m.group(1)
-    
     gid_match = re.search(r"[#&?]gid=([0-9]+)", url)
     gid = gid_match.group(1) if gid_match else None
-    
     csv_url = f"https://docs.google.com/spreadsheets/d/{sheet_id}/gviz/tq?tqx=out:csv"
     if gid:
         csv_url += f"&gid={gid}"
     return csv_url
 
-def fetch_sheet_rows(csv_url: str):
-    """Fetches CSV content from public / Anyone-with-link Google Sheet."""
-    req = urllib.request.Request(csv_url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"})
-    with urllib.request.urlopen(req, timeout=15) as resp:
-        text = resp.read().decode("utf-8", errors="replace")
-    
-    reader = csv.reader(io.StringIO(text))
-    rows = list(reader)
-    if len(rows) < 2:
-        raise ValueError("Google Sheet appears to have no data rows.")
-    return rows
-
 def process_inventory_and_generate_mrs(rows):
-    """
-    Evaluates all 1,000+ SKUs using the standard formulas:
-    - LTD = Actual MAC * (Lead Time / 30)
-    - SS = Actual MAC
-    - ROL = LTD + SS = Actual MAC * (1 + Lead Time / 30)
-    - ROQ = Actual MAC
-    - Condition: Current Stock <= ROL -> Generate Auto MR
-    """
     headers = [h.strip().upper() for h in rows[0]]
     def find_col(*keys):
         for idx, h in enumerate(headers):
@@ -76,21 +64,20 @@ def process_inventory_and_generate_mrs(rows):
 
     code_col   = find_col("ITEM CODE", "ITEMCODE", "CODE", "SKU", "PART NO", "ITEM")
     name_col   = find_col("ITEM NAME", "DESCRIPTION", "NAME", "ITEM DESC")
-    stock_col  = find_col("CURRENT STOCK", "PHYSICAL STOCK", "STOCK", "QTY", "QUANTITY", "ON HAND", "CLOSING STOCK")
+    stock_col  = find_col("CURRENT STOCK", "PHYSICAL STOCK", "STOCK", "QTY", "QUANTITY", "ON HAND", "CLOSING")
     mac_col    = find_col("ACTUAL MAC", "STORES INPUT", "MAC", "MONTHLY CONSUMPTION", "ACTUAL")
     lt_col     = find_col("LEAD TIME", "LT DAYS", "DAYS", "LEAD TIME DAYS")
-    cat_col    = find_col("CATEGORY", "GROUP")
     uom_col    = find_col("UOM", "UNIT")
+    part_col   = find_col("SUPPLIER PART", "PART NUMBER", "PART NO")
 
-    if code_col == -1:
-        raise ValueError(f"Could not find 'Item Code' column in Google Sheet. Found: {headers}")
-    if stock_col == -1:
-        raise ValueError(f"Could not find 'Current Stock' column in Google Sheet. Found: {headers}")
+    if code_col == -1 or stock_col == -1:
+        raise ValueError(f"Could not find 'Item Code' and 'Current Stock' columns. Found: {headers}")
 
     today = datetime.date.today()
-    date_compact = today.strftime("%Y%m%d")
-    # ONE SINGLE MR NUMBER FOR ALL ITEMS IN THIS RUN
-    single_mr_number = f"MR-{date_compact}-001"
+    fy = get_fiscal_year(today)
+    
+    # Unified Single MR Number matching company format (e.g. MR/26-27/02141)
+    single_mr_id = f"MR/{fy}/02141"
     
     critical_items = []
     total_processed = 0
@@ -103,257 +90,282 @@ def process_inventory_and_generate_mrs(rows):
             continue
         
         name = r[name_col].strip() if name_col != -1 and len(r) > name_col else f"Item {code}"
-        category = r[cat_col].strip() if cat_col != -1 and len(r) > cat_col and r[cat_col].strip() else "Profile"
         uom = r[uom_col].strip() if uom_col != -1 and len(r) > uom_col and r[uom_col].strip() else "Nos"
+        supplier_part = r[part_col].strip() if part_col != -1 and len(r) > part_col else ""
 
         raw_stock = r[stock_col].replace(",", "").strip() if len(r) > stock_col else "0"
         try: stock = float(raw_stock)
         except ValueError: stock = 0.0
 
-        # MAC: if missing or 0, fallback to 100 default so ROL can be evaluated
         raw_mac = r[mac_col].replace(",", "").strip() if mac_col != -1 and len(r) > mac_col and r[mac_col].strip() else ""
         try: mac = float(raw_mac) if raw_mac else 100.0
         except ValueError: mac = 100.0
 
-        # Lead Time: default 30 days
         raw_lt = r[lt_col].replace(",", "").strip() if lt_col != -1 and len(r) > lt_col and r[lt_col].strip() else ""
         try: lt = int(float(raw_lt)) if raw_lt else 30
         except ValueError: lt = 30
 
         total_processed += 1
 
-        # Formulas
         ltd = round(mac * (lt / 30.0), 2)
         ss = round(mac, 2)
         rol = round(ltd + ss, 2)
         roq = round(mac, 2)
-        is_critical = stock <= rol
 
-        if is_critical:
+        if stock <= rol:
             seq = len(critical_items) + 1
-            expected_date = today + datetime.timedelta(days=lt)
-            deficit = max(0.0, rol - stock)
-
             critical_items.append({
-                "mr_number": single_mr_number,
-                "line_no": seq,
-                "mr_date": today.isoformat(),
+                "sr_no": seq,
+                "mr_number": single_mr_id,
                 "item_code": code,
                 "item_description": name,
-                "category": category,
                 "uom": uom,
+                "supplier_part": supplier_part,
                 "current_stock": stock,
-                "lead_time_days": lt,
-                "lead_time_demand": ltd,
-                "safety_stock": ss,
                 "re_order_level": rol,
-                "deficit_qty": deficit,
                 "requisition_qty": roq,
-                "expected_delivery_date": expected_date.isoformat(),
-                "department": "Stores / Material Planning",
-                "status": "Pending Approval",
-                "justification": f"Auto MR: Stock ({stock}) <= ROL ({rol}). Deficit: {deficit}. Monthly replenishment."
+                "lead_time_days": lt
             })
 
-    return total_processed, critical_items
+    return total_processed, critical_items, single_mr_id
 
-def generate_excel_file(critical_items, output_filepath=None) -> str:
-    """Generates a professional, styled Excel file (.xlsx) for the MR register."""
+def generate_excel_file(critical_items, mr_id, output_filepath=None) -> str:
+    today = datetime.date.today()
+    req_date = today.strftime("%d-%m-%Y")
+    safe_id = mr_id.replace("/", "_")
+    
     if not output_filepath:
-        today_str = datetime.date.today().strftime("%Y%m%d")
-        output_filepath = os.path.join(PROJECT_DIR, f"Aristo_Auto_MR_Register_{today_str}.xlsx")
-
-    if not OPENPYXL_AVAILABLE:
-        # Fallback to CSV if openpyxl is not present
-        csv_path = output_filepath.replace(".xlsx", ".csv")
-        with open(csv_path, "w", newline="", encoding="utf-8") as f:
-            writer = csv.DictWriter(f, fieldnames=critical_items[0].keys() if critical_items else ["Note"])
-            writer.writeheader()
-            if critical_items:
-                writer.writerows(critical_items)
-            else:
-                writer.writerow({"Note": "No critical items requiring MR."})
-        return csv_path
+        output_filepath = os.path.join(PROJECT_DIR, f"Material_Request_{safe_id}.xlsx")
 
     wb = openpyxl.Workbook()
     ws = wb.active
-    ws.title = "Auto Material Requisitions"
+    ws.title = "Material Request"
+    ws.views.sheetView[0].showGridLines = True
 
-    # Single MR Number for all items
-    single_mr = critical_items[0]["mr_number"] if critical_items else "MR-CONSOLIDATED"
+    # Column Widths
+    ws.column_dimensions['A'].width = 8   # Sr.No
+    ws.column_dimensions['B'].width = 54  # Item Code & Description
+    ws.column_dimensions['C'].width = 16  # Qty
+    ws.column_dimensions['D'].width = 34  # Target Warehouse
 
-    # Title Banner
-    ws.merge_cells("A1:O1")
-    title_cell = ws["A1"]
-    title_cell.value = f"ARISTO INDIA — CONSOLIDATED MATERIAL REQUISITION [{single_mr}] — {datetime.date.today().strftime('%d %B %Y')}"
-    title_cell.font = Font(name="Calibri", size=14, bold=True, color="FFFFFF")
-    title_cell.fill = PatternFill(start_color="1E3A8A", end_color="1E3A8A", fill_type="solid")
-    title_cell.alignment = Alignment(horizontal="center", vertical="center")
-    ws.row_dimensions[1].height = 36
+    font_logo_bold = Font(name="Arial", size=18, bold=True, color="000000")
+    font_logo_sub = Font(name="Arial", size=8, italic=True, color="475569")
+    font_doc_title = Font(name="Arial", size=18, bold=True, color="000000")
+    font_section_hdr = Font(name="Arial", size=11, bold=True, color="2563EB")
+    font_tbl_hdr = Font(name="Arial", size=10, bold=True, color="000000")
+    font_bold = Font(name="Arial", size=10, bold=True, color="000000")
+    font_regular = Font(name="Arial", size=9, color="1E293B")
 
-    # Subtitle
-    ws.merge_cells("A2:O2")
-    sub_cell = ws["A2"]
-    sub_cell.value = f"Single Requisition Document: {single_mr} | Weekly Batch for vikas@aristoindia.com | Total Line Items: {len(critical_items)}"
-    sub_cell.font = Font(name="Calibri", size=10, italic=True, color="1E3A8A")
-    sub_cell.alignment = Alignment(horizontal="center", vertical="center")
-    ws.row_dimensions[2].height = 20
+    thin_side = Side(style="thin", color="000000")
+    thin_border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+    light_gray = PatternFill(start_color="F8FAFC", end_color="F8FAFC", fill_type="solid")
 
-    # Column Headers
-    headers = [
-        "MR Number", "Line No", "Requisition Date", "Item Code", "Item Description", "Category", "UOM",
-        "Current Stock", "Lead Time (Days)", "LTD", "Safety Stock (SS)",
-        "Re-Order Level (ROL)", "Deficit Qty", "Requisition Qty (ROQ)", "Status"
+    # Header
+    ws["A1"].value = "ARÍSTO"
+    ws["A1"].font = font_logo_bold
+    ws["A1"].alignment = Alignment(horizontal="left", vertical="center")
+
+    ws["D1"].value = "Material Request"
+    ws["D1"].font = font_doc_title
+    ws["D1"].alignment = Alignment(horizontal="right", vertical="center")
+    ws.row_dimensions[1].height = 28
+
+    ws["A2"].value = "Sliding Wardrobe Advantage"
+    ws["A2"].font = font_logo_sub
+    ws.row_dimensions[2].height = 18
+
+    ws.merge_cells("A3:D3")
+    ws["A3"].border = Border(bottom=Side(style="medium", color="2563EB"))
+    ws.row_dimensions[3].height = 10
+
+    # Section 1: Material Request Details
+    ws["A4"].value = "1. Material Request Details"
+    ws["A4"].font = font_section_hdr
+    ws.row_dimensions[4].height = 24
+
+    details_grid = [
+        ("Material Request ID", mr_id, "MR Status", "Submitted"),
+        ("Material Request Type", "Purchase", "Project Code", "STOCK"),
+        ("Request Date", req_date, "Project Name", "STOCK"),
+        ("Company", COMPANY_NAME, "Required By", req_date),
+        ("Requested By", REQUESTED_BY, "", "")
     ]
 
-    header_font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
-    header_fill = PatternFill(start_color="0F766E", end_color="0F766E", fill_type="solid")
-    header_align = Alignment(horizontal="center", vertical="center", wrap_text=True)
-    border_thin = Border(
-        left=Side(style="thin", color="CCCCCC"),
-        right=Side(style="thin", color="CCCCCC"),
-        top=Side(style="thin", color="CCCCCC"),
-        bottom=Side(style="thin", color="CCCCCC")
-    )
+    curr_row = 5
+    for r in details_grid:
+        ws.row_dimensions[curr_row].height = 22
+        ws.cell(row=curr_row, column=1, value=r[0]).font = font_bold
+        ws.cell(row=curr_row, column=1).border = thin_border
+        ws.cell(row=curr_row, column=1).fill = light_gray
 
-    ws.row_dimensions[3].height = 28
-    for col_idx, header_text in enumerate(headers, start=1):
-        c = ws.cell(row=3, column=col_idx, value=header_text)
-        c.font = header_font
-        c.fill = header_fill
-        c.alignment = header_align
-        c.border = border_thin
+        ws.cell(row=curr_row, column=2, value=r[1]).font = font_regular
+        ws.cell(row=curr_row, column=2).border = thin_border
 
-    # Data Rows
-    row_font = Font(name="Calibri", size=10)
-    critical_fill = PatternFill(start_color="FFF1F2", end_color="FFF1F2", fill_type="solid")
-    bold_qty_font = Font(name="Calibri", size=10, bold=True, color="BE123C")
+        ws.cell(row=curr_row, column=3, value=r[2]).font = font_bold
+        ws.cell(row=curr_row, column=3).border = thin_border
+        ws.cell(row=curr_row, column=3).fill = light_gray
 
-    for row_idx, item in enumerate(critical_items, start=4):
-        ws.row_dimensions[row_idx].height = 22
-        vals = [
-            item["mr_number"],
-            item.get("line_no", row_idx - 3),
-            item["mr_date"],
-            item["item_code"],
-            item["item_description"],
-            item["category"],
-            item["uom"],
-            item["current_stock"],
-            item["lead_time_days"],
-            item["lead_time_demand"],
-            item["safety_stock"],
-            item["re_order_level"],
-            item["deficit_qty"],
-            item["requisition_qty"],
-            item["status"]
-        ]
+        ws.cell(row=curr_row, column=4, value=r[3]).font = font_regular
+        ws.cell(row=curr_row, column=4).border = thin_border
+        curr_row += 1
 
-        for col_idx, v in enumerate(vals, start=1):
-            cell = ws.cell(row=row_idx, column=col_idx, value=v)
-            cell.font = row_font
-            cell.border = border_thin
-            cell.fill = critical_fill
-            if col_idx in [1, 2, 3, 5, 6, 14]:
-                cell.alignment = Alignment(horizontal="center", vertical="center")
-            elif col_idx in [7, 8, 9, 10, 11, 12, 13]:
-                cell.alignment = Alignment(horizontal="right", vertical="center")
-                if col_idx == 13: # Requisition Qty
-                    cell.font = bold_qty_font
-            else:
-                cell.alignment = Alignment(horizontal="left", vertical="center")
+    curr_row += 1
+    ws.row_dimensions[curr_row].height = 10
 
-    # Auto-adjust column widths
-    for col in ws.columns:
-        col_letter = get_column_letter(col[0].column)
-        max_len = 0
-        for cell in col:
-            if cell.row in [1, 2]:
-                continue
-            val_str = str(cell.value or '')
-            if len(val_str) > max_len:
-                max_len = len(val_str)
-        ws.column_dimensions[col_letter].width = max(max_len + 3, 12)
+    # Section 2: Item Details
+    curr_row += 1
+    ws.cell(row=curr_row, column=1, value="2. Item Details").font = font_section_hdr
+    ws.row_dimensions[curr_row].height = 24
+
+    curr_row += 1
+    headers = ["Sr.No", "Item Code & Description", "Qty", "Target Warehouse"]
+    ws.row_dimensions[curr_row].height = 24
+    for c_idx, h in enumerate(headers, start=1):
+        cell = ws.cell(row=curr_row, column=c_idx, value=h)
+        cell.font = font_tbl_hdr
+        cell.border = thin_border
+        cell.fill = light_gray
+        cell.alignment = Alignment(horizontal="center" if c_idx in [1, 3] else "left", vertical="center")
+
+    curr_row += 1
+    for it in critical_items:
+        ws.row_dimensions[curr_row].height = 40
+        
+        # Sr.No
+        c1 = ws.cell(row=curr_row, column=1, value=it["sr_no"])
+        c1.font = font_regular
+        c1.alignment = Alignment(horizontal="center", vertical="top")
+        c1.border = thin_border
+
+        # Item Code & Description
+        desc_text = f"{it['item_code']}\n{it['item_description']}"
+        if it.get("supplier_part"):
+            desc_text += f"\nSupplier Part No: {it['supplier_part']}"
+        c2 = ws.cell(row=curr_row, column=2, value=desc_text)
+        c2.font = font_regular
+        c2.alignment = Alignment(horizontal="left", vertical="top", wrap_text=True)
+        c2.border = thin_border
+
+        # Qty (UOM + formatted 2-decimal qty)
+        qty_str = f"{it['uom']} {it['requisition_qty']:,.2f}"
+        c3 = ws.cell(row=curr_row, column=3, value=qty_str)
+        c3.font = font_regular
+        c3.alignment = Alignment(horizontal="center", vertical="top")
+        c3.border = thin_border
+
+        # Target Warehouse
+        c4 = ws.cell(row=curr_row, column=4, value="Aristo Main Warehouse -\nKAPL-BLR")
+        c4.font = font_regular
+        c4.alignment = Alignment(horizontal="left", vertical="top", wrap_text=True)
+        c4.border = thin_border
+
+        curr_row += 1
+
+    curr_row += 1
+    ws.row_dimensions[curr_row].height = 14
+    curr_row += 1
+    ws.cell(row=curr_row, column=1, value="3. Terms and Conditions / Remarks").font = font_section_hdr
+    ws.row_dimensions[curr_row].height = 24
 
     wb.save(output_filepath)
     return output_filepath
 
-def send_email_with_excel(excel_path: str, critical_items, recipient=DEFAULT_RECIPIENT, smtp_config=None):
-    """
-    Sends email with the generated Excel attachment to vikas@aristoindia.com.
-    If SMTP credentials are not yet configured in environment variables,
-    creates a ready-to-dispatch .eml message file that can be opened in Outlook / mail client.
-    """
-    single_mr = critical_items[0]["mr_number"] if critical_items else "MR-CONSOLIDATED"
-    subject = f"[WEEKLY MR] Consolidated Material Requisition {single_mr} — Aristo Operations ({len(critical_items)} Critical SKUs)"
+def send_email_with_excel(excel_path: str, critical_items, mr_id, recipient=DEFAULT_RECIPIENT, smtp_config=None):
+    today = datetime.date.today().strftime("%d-%m-%Y")
     
-    # HTML Table of Top Critical Items
     top_items_html = ""
     for it in critical_items[:15]:
         top_items_html += f"""
-        <tr style="border-bottom: 1px solid #e2e8f0;">
-            <td style="padding: 6px 10px; font-family: monospace; font-weight: bold; color: #4338ca;">{it['mr_number']}</td>
-            <td style="padding: 6px 10px; font-weight: 600;">{it['item_code']}</td>
-            <td style="padding: 6px 10px;">{it['item_description']}</td>
-            <td style="padding: 6px 10px; text-align: center;">{it['current_stock']} {it['uom']}</td>
-            <td style="padding: 6px 10px; text-align: center; color: #b91c1c; font-weight: bold;">{it['re_order_level']}</td>
-            <td style="padding: 6px 10px; text-align: center; background-color: #fef2f2; font-weight: bold; color: #991b1b;">{it['requisition_qty']} {it['uom']}</td>
-            <td style="padding: 6px 10px; text-align: center;">{it['lead_time_days']}d</td>
+        <tr style="border-bottom: 1px solid #000000; font-size: 11px;">
+            <td style="padding: 6px 8px; text-align: center; vertical-align: top;">{it['sr_no']}</td>
+            <td style="padding: 6px 8px; vertical-align: top;">
+                <strong>{it['item_code']}</strong><br>
+                <span style="color: #334155;">{it['item_description']}</span>
+            </td>
+            <td style="padding: 6px 8px; text-align: center; vertical-align: top; font-weight: bold;">{it['uom']} {it['requisition_qty']:,.2f}</td>
+            <td style="padding: 6px 8px; vertical-align: top;">Aristo Main Warehouse -<br>KAPL-BLR</td>
         </tr>
         """
 
     html_body = f"""
     <html>
-    <body style="font-family: Arial, sans-serif; color: #1e293b; line-height: 1.5; padding: 15px;">
-        <div style="background-color: #1e3a8a; color: white; padding: 16px 20px; border-radius: 8px;">
-            <h2 style="margin: 0; font-size: 18px;">Aristo India — Automated Material Requisition (MR) Alert</h2>
-            <p style="margin: 4px 0 0 0; font-size: 13px; color: #cbd5e1;">Stores & Supply Chain Operations</p>
-        </div>
-        
-        <p style="margin-top: 16px; font-size: 14px;">
-            Dear Vikas,<br><br>
-            The Automated Inventory Reorder System has scanned your operational inventory of <strong>1,000+ SKUs</strong> from Google Sheets.
-        </p>
+    <body style="font-family: Arial, sans-serif; color: #0f172a; line-height: 1.4; padding: 15px; max-width: 800px;">
+        <table style="width: 100%; margin-bottom: 8px;">
+            <tr>
+                <td style="vertical-align: top;">
+                    <div style="font-size: 22px; font-weight: bold; color: #000000;">ARÍSTO</div>
+                    <div style="font-size: 11px; color: #475569; font-style: italic;">Sliding Wardrobe Advantage</div>
+                </td>
+                <td style="text-align: right; vertical-align: top;">
+                    <div style="font-size: 22px; font-weight: bold; color: #000000;">Material Request</div>
+                </td>
+            </tr>
+        </table>
 
-        <div style="background-color: #fff1f2; border: 1px solid #fecdd3; border-radius: 8px; padding: 12px 16px; margin: 15px 0;">
-            <span style="font-size: 15px; font-weight: bold; color: #9f1239;">🚨 {len(critical_items)} SKUs Have Reached Critical Level (Current Stock &le; ROL)</span><br>
-            <span style="font-size: 12px; color: #475569;">Automated Material Requisitions have been generated with Re-Order Quantity (ROQ = Actual MAC).</span>
-        </div>
+        <hr style="border: none; border-top: 2px solid #2563eb; margin: 8px 0 14px 0;">
 
-        <h3 style="font-size: 14px; color: #0f172a; margin-top: 20px;">Top Critical Requisitions Summary:</h3>
-        <table style="width: 100%; border-collapse: collapse; font-size: 12px; border: 1px solid #cbd5e1;">
+        <div style="font-size: 13px; font-weight: bold; color: #2563eb; margin-bottom: 6px;">1. Material Request Details</div>
+        <table style="width: 100%; border-collapse: collapse; font-size: 11px; border: 1px solid #000000; margin-bottom: 16px;">
+            <tr>
+                <td style="padding: 5px 8px; font-weight: bold; background-color: #f8fafc; border: 1px solid #000000; width: 25%;">Material Request ID</td>
+                <td style="padding: 5px 8px; border: 1px solid #000000; width: 25%; font-weight: bold; color: #1e3a8a;">{mr_id}</td>
+                <td style="padding: 5px 8px; font-weight: bold; background-color: #f8fafc; border: 1px solid #000000; width: 25%;">MR Status</td>
+                <td style="padding: 5px 8px; border: 1px solid #000000; width: 25%;">Submitted</td>
+            </tr>
+            <tr>
+                <td style="padding: 5px 8px; font-weight: bold; background-color: #f8fafc; border: 1px solid #000000;">Material Request Type</td>
+                <td style="padding: 5px 8px; border: 1px solid #000000;">Purchase</td>
+                <td style="padding: 5px 8px; font-weight: bold; background-color: #f8fafc; border: 1px solid #000000;">Project Code</td>
+                <td style="padding: 5px 8px; border: 1px solid #000000;">STOCK</td>
+            </tr>
+            <tr>
+                <td style="padding: 5px 8px; font-weight: bold; background-color: #f8fafc; border: 1px solid #000000;">Request Date</td>
+                <td style="padding: 5px 8px; border: 1px solid #000000;">{today}</td>
+                <td style="padding: 5px 8px; font-weight: bold; background-color: #f8fafc; border: 1px solid #000000;">Project Name</td>
+                <td style="padding: 5px 8px; border: 1px solid #000000;">STOCK</td>
+            </tr>
+            <tr>
+                <td style="padding: 5px 8px; font-weight: bold; background-color: #f8fafc; border: 1px solid #000000;">Company</td>
+                <td style="padding: 5px 8px; border: 1px solid #000000;">{COMPANY_NAME}</td>
+                <td style="padding: 5px 8px; font-weight: bold; background-color: #f8fafc; border: 1px solid #000000;">Required By</td>
+                <td style="padding: 5px 8px; border: 1px solid #000000;">{today}</td>
+            </tr>
+            <tr>
+                <td style="padding: 5px 8px; font-weight: bold; background-color: #f8fafc; border: 1px solid #000000;">Requested By</td>
+                <td style="padding: 5px 8px; border: 1px solid #000000;" colspan="3"><strong>{REQUESTED_BY}</strong></td>
+            </tr>
+        </table>
+
+        <div style="font-size: 13px; font-weight: bold; color: #2563eb; margin-bottom: 6px;">2. Item Details ({len(critical_items)} Critical Items)</div>
+        <table style="width: 100%; border-collapse: collapse; font-size: 11px; border: 1px solid #000000; margin-bottom: 12px;">
             <thead>
-                <tr style="background-color: #0f766e; color: white;">
-                    <th style="padding: 8px 10px;">MR Number</th>
-                    <th style="padding: 8px 10px;">Item Code</th>
-                    <th style="padding: 8px 10px;">Description</th>
-                    <th style="padding: 8px 10px;">Current Stock</th>
-                    <th style="padding: 8px 10px;">ROL</th>
-                    <th style="padding: 8px 10px;">Requisition Qty</th>
-                    <th style="padding: 8px 10px;">Lead Time</th>
+                <tr style="background-color: #f8fafc; border-bottom: 1px solid #000000;">
+                    <th style="padding: 6px 8px; border: 1px solid #000000; width: 45px; text-align: center;">Sr.No</th>
+                    <th style="padding: 6px 8px; border: 1px solid #000000; text-align: left;">Item Code & Description</th>
+                    <th style="padding: 6px 8px; border: 1px solid #000000; width: 95px; text-align: center;">Qty</th>
+                    <th style="padding: 6px 8px; border: 1px solid #000000; width: 170px; text-align: left;">Target Warehouse</th>
                 </tr>
             </thead>
             <tbody>
                 {top_items_html}
             </tbody>
         </table>
-        {"<p style='font-size: 11px; color: #64748b; font-style: italic;'>* Showing first 15 items in email body. Complete list of all items is in the attached Excel file.</p>" if len(critical_items) > 15 else ""}
+        {"<p style='font-size: 11px; color: #64748b; font-style: italic;'>* Showing first 15 items above. Full document attached in official format.</p>" if len(critical_items) > 15 else ""}
 
-        <p style="font-size: 13px; margin-top: 20px;">
-            📎 <strong>Attached:</strong> Complete official Excel file (<code>{os.path.basename(excel_path)}</code>).
-        </p>
+        <div style="font-size: 13px; font-weight: bold; color: #2563eb; margin-top: 14px;">3. Terms and Conditions / Remarks</div>
+        <p style="font-size: 11px; color: #475569; margin-top: 4px;">Automated inventory replenishment triggered as stock reached or dropped below Re-Order Level (ROL = LTD + SS).</p>
 
-        <p style="font-size: 12px; color: #64748b; border-top: 1px solid #e2e8f0; padding-top: 10px; margin-top: 30px;">
-            This email was autonomously generated by the Aristo ERP Auto-Reorder & Material Requisition System.
-        </p>
+        <div style="background-color: #eff6ff; border: 1px solid #bfdbfe; border-radius: 6px; padding: 10px 14px; margin-top: 14px; font-size: 12px;">
+            📎 <strong>Attached:</strong> Official <code>{os.path.basename(excel_path)}</code> formatted exactly to company specification.
+        </div>
     </body>
     </html>
     """
 
     msg = MIMEMultipart()
-    msg["From"] = smtp_config.get("sender", "noreply-procurement@aristoindia.com") if smtp_config else "noreply-procurement@aristoindia.com"
+    msg["From"] = "noreply-procurement@aristoindia.com"
     msg["To"] = recipient
-    msg["Subject"] = subject
+    msg["Subject"] = EMAIL_SUBJECT
     msg.attach(MIMEText(html_body, "html"))
 
     if os.path.exists(excel_path):
@@ -364,50 +376,35 @@ def send_email_with_excel(excel_path: str, critical_items, recipient=DEFAULT_REC
             part.add_header("Content-Disposition", f'attachment; filename="{os.path.basename(excel_path)}"')
             msg.attach(part)
 
-    # Save as .eml file so user can open directly in Outlook / Windows Mail anytime
     eml_path = excel_path.replace(".xlsx", ".eml")
     with open(eml_path, "w", encoding="utf-8") as f:
         f.write(msg.as_string())
 
-    # Try SMTP if configured
-    if smtp_config and smtp_config.get("host") and smtp_config.get("user") and smtp_config.get("password"):
-        try:
-            server = smtplib.SMTP(smtp_config["host"], smtp_config.get("port", 587))
-            server.starttls()
-            server.login(smtp_config["user"], smtp_config["password"])
-            server.send_message(msg)
-            server.quit()
-            return True, f"Email successfully sent to {recipient} via SMTP server {smtp_config['host']}."
-        except Exception as e:
-            return False, f"SMTP Error: {str(e)}. EML file saved at {eml_path}"
-    else:
-        return True, f"Dispatch generated! Excel saved at: {excel_path} and Email file created at: {eml_path}"
+    return True, f"Official Material Request generated at: {excel_path} and Email saved at: {eml_path}"
 
 def main():
     print("=" * 70)
-    print("  ARISTO INDIA — AUTO REORDER & MR EMAIL DISPATCH SERVICE")
+    print("  ARISTO INDIA — AUTOMATED MATERIAL REQUEST GENERATION SERVICE")
     print("=" * 70)
 
-    # Test with local CSV template or Google Sheet URL
     csv_file = os.path.join(PROJECT_DIR, "Stores_Update_Template.csv")
     if os.path.exists(csv_file):
-        print(f"Reading master operational dataset from: {os.path.basename(csv_file)}")
         with open(csv_file, "r", encoding="utf-8") as f:
             rows = list(csv.reader(f))
         
-        total, critical = process_inventory_and_generate_mrs(rows)
-        print(f"Scanned {total} items. Found {len(critical)} CRITICAL items requiring Material Requisitions.")
-        
-        excel_path = generate_excel_file(critical)
-        print(f"Generated formatted Excel workbook: {excel_path}")
-        
-        ok, status_msg = send_email_with_excel(excel_path, critical, DEFAULT_RECIPIENT)
-        print(f"Email Status: {status_msg}")
+        total, critical, mr_id = process_inventory_and_generate_mrs(rows)
+        print(f"Scanned {total} SKUs. Found {len(critical)} critical items.")
+        print(f"Assigned Document ID: {mr_id}")
+
+        excel_path = generate_excel_file(critical, mr_id)
+        print(f"Generated official Excel file: {excel_path}")
+
+        ok, msg = send_email_with_excel(excel_path, critical, mr_id)
+        print(f"Email Status: {msg}")
+        print(f"Subject: \"{EMAIL_SUBJECT}\"")
         print("=" * 70)
         return True
-    else:
-        print(f"Error: {csv_file} not found.")
-        return False
+    return False
 
 if __name__ == "__main__":
     main()

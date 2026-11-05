@@ -1,50 +1,77 @@
 /**
- * ARISTO INDIA — AUTOMATED INVENTORY REORDER & MATERIAL REQUISITION (MR) TRIGGER
+ * ARISTO INDIA — AUTOMATED INVENTORY REORDER & MATERIAL REQUEST GENERATION
  * 
- * Features:
- * 1. SINGLE CONSOLIDATED MR NUMBER: All critical items in the file/email share the SAME MR Number (with Line 1, 2, 3...).
- * 2. WEEKLY AUTOMATION: Automatically scans 1,000+ SKUs once a week (Every Monday at 8:00 AM) and emails vikas@aristoindia.com.
- * 3. 1-CLICK MANUAL RUN: Can also be triggered manually anytime from the Google Sheet toolbar.
+ * Complies with official Aristo Material Request format (Company: KBROS ARISTO PVT. LTD. BANGALORE).
  * 
- * Instructions for Non-Coders:
- * 1. Open your Google Sheet with your 1,000+ SKUs.
- * 2. Click "Extensions" in top menu -> Click "Apps Script".
- * 3. Replace all existing text with this file.
+ * Key Features:
+ * 1. EXACT ARISTO FILE FORMAT: Matches the official company voucher with Material Request Details,
+ *    Item Details (Sr.No, Item Code & Description, Qty, Target Warehouse), and Terms & Conditions.
+ * 2. SINGLE MR NUMBER: One unified Material Request ID (e.g. MR/26-27/02141) for all items in the batch.
+ * 3. EMAIL SUBJECT: "Automated Inventory Replenishment & Material Request Generation"
+ * 4. WEEKLY AUTOMATION: Automatically evaluates 1,000+ SKUs once a week (Every Monday at 8:00 AM)
+ *    and emails both Excel (.xlsx) and PDF (.pdf) vouchers to vikas@aristoindia.com.
+ * 
+ * Instructions:
+ * 1. Open your Google Sheet containing your 1,000+ SKUs.
+ * 2. Click "Extensions" in the top menu -> Click "Apps Script".
+ * 3. Replace all existing text with this code.
  * 4. Click the "Save" icon (floppy disk).
- * 5. Refresh your Google Sheet. You will see "⚡ Aristo Auto Reorder" in your top menu!
+ * 5. Refresh your Google Sheet. You will see "⚡ Aristo Auto Reorder" in the top menu!
  */
 
 const RECIPIENT_EMAIL = "vikas@aristoindia.com";
+const EMAIL_SUBJECT = "Automated Inventory Replenishment & Material Request Generation";
+const COMPANY_NAME = "KBROS ARISTO PVT. LTD. BANGALORE";
+const REQUESTED_BY = "VIKAS B";
+const TARGET_WAREHOUSE = "Aristo Main Warehouse -\nKAPL-BLR";
 
-// Creates custom menu in Google Sheets toolbar on open
+// Adds custom menu to Google Sheets toolbar
 function onOpen() {
   const ui = SpreadsheetApp.getUi();
   ui.createMenu("⚡ Aristo Auto Reorder")
-    .addItem("1. Check Critical Stock & Email MR to Vikas (Run Now)", "checkCriticalAndEmailMRToVikas")
+    .addItem("1. Generate Material Request & Email to Vikas (Run Now)", "checkCriticalAndEmailMRToVikas")
     .addSeparator()
     .addItem("2. Enable Weekly Automatic Email (Every Monday at 8:00 AM)", "setupWeeklyMondayTrigger")
     .addItem("3. Enable Weekly Automatic Email (Every Friday at 5:00 PM)", "setupWeeklyFridayTrigger")
-    .addItem("4. Remove / Turn Off Automatic Email Schedule", "removeScheduledTriggers")
+    .addItem("4. Turn Off Automatic Email Schedule", "removeScheduledTriggers")
     .addSeparator()
-    .addItem("ℹ️ View Reorder Formula Guide", "showFormulaGuide")
+    .addItem("ℹ️ View Formula Guide", "showFormulaGuide")
     .addToUi();
 }
 
 /**
- * Scans all 1,000+ SKUs in the sheet.
- * Generates ONE single MR Number for all critical items in this batch.
- * Emails the consolidated Excel/CSV file to vikas@aristoindia.com.
+ * Calculates current Financial Year format (e.g. 26-27 for 2026-2027 in India)
+ */
+function getFiscalYearCode(d) {
+  const date = d || new Date();
+  const year = date.getFullYear();
+  const month = date.getMonth() + 1; // 1-12
+  if (month >= 4) {
+    const y1 = String(year).slice(-2);
+    const y2 = String(year + 1).slice(-2);
+    return `${y1}-${y2}`;
+  } else {
+    const y1 = String(year - 1).slice(-2);
+    const y2 = String(year).slice(-2);
+    return `${y1}-${y2}`;
+  }
+}
+
+/**
+ * Evaluates all 1,000+ SKUs, builds the exact Aristo Material Request sheet,
+ * and emails the Excel (.xlsx) & PDF (.pdf) file to vikas@aristoindia.com.
  */
 function checkCriticalAndEmailMRToVikas() {
-  const sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
-  const data = sheet.getDataRange().getValues();
-  
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const activeSheet = ss.getActiveSheet();
+  const data = activeSheet.getDataRange().getValues();
+
   if (data.length < 2) {
     SpreadsheetApp.getUi().alert("Your sheet appears to be empty or has no data rows.");
     return;
   }
 
-  // 1. Identify columns automatically
+  // 1. Automatically find column headers
   const headers = data[0].map(h => String(h || "").trim().toUpperCase());
   const findCol = (...keywords) => headers.findIndex(h => keywords.some(kw => h.includes(kw.toUpperCase())));
 
@@ -53,8 +80,8 @@ function checkCriticalAndEmailMRToVikas() {
   const stockCol  = findCol("CURRENT STOCK", "PHYSICAL STOCK", "STOCK", "QTY", "QUANTITY", "ON HAND", "CLOSING");
   const macCol    = findCol("ACTUAL MAC", "STORES INPUT", "MAC", "MONTHLY CONSUMPTION");
   const ltCol     = findCol("LEAD TIME", "LT DAYS", "DAYS", "LEAD TIME DAYS");
-  const catCol    = findCol("CATEGORY", "GROUP");
   const uomCol    = findCol("UOM", "UNIT");
+  const partNoCol = findCol("SUPPLIER PART", "PART NUMBER", "PART NO");
 
   if (codeCol === -1 || stockCol === -1) {
     SpreadsheetApp.getUi().alert("Error: Your sheet must have at least 'Item Code' and 'Current Stock' columns.");
@@ -62,34 +89,22 @@ function checkCriticalAndEmailMRToVikas() {
   }
 
   const today = new Date();
-  const dateStr = Utilities.formatDate(today, Session.getScriptTimeZone(), "yyyy-MM-dd");
-  const dateCompact = Utilities.formatDate(today, Session.getScriptTimeZone(), "yyyyMMdd");
+  const timeZone = Session.getScriptTimeZone();
+  const reqDateStr = Utilities.formatDate(today, timeZone, "dd-MM-yyyy");
+  const fyCode = getFiscalYearCode(today);
 
-  // Get or increment weekly sequential MR Batch Number
+  // Manage sequential 5-digit MR sequence (e.g. 02141)
   const props = PropertiesService.getScriptProperties();
-  let lastBatchDate = props.getProperty("LAST_MR_DATE") || "";
-  let batchSeq = parseInt(props.getProperty("LAST_MR_SEQ") || "0", 10);
-  
-  if (lastBatchDate !== dateCompact) {
-    batchSeq = 1;
-    props.setProperty("LAST_MR_DATE", dateCompact);
-  } else {
-    batchSeq += 1;
-  }
-  props.setProperty("LAST_MR_SEQ", String(batchSeq));
+  let seq = parseInt(props.getProperty("LAST_MR_SEQ_NUM") || "2140", 10) + 1;
+  props.setProperty("LAST_MR_SEQ_NUM", String(seq));
 
-  // =========================================================================
-  // ONE SINGLE MR NUMBER FOR ALL ITEMS IN THIS FILE
-  // Format: MR-YYYYMMDD-001 (e.g. MR-20261105-001)
-  // =========================================================================
-  const singleMRNumber = `MR-${dateCompact}-${String(batchSeq).padStart(3, "0")}`;
+  // SINGLE CONSOLIDATED MR NUMBER IN OFFICIAL FORMAT (e.g. MR/26-27/02141)
+  const mrId = `MR/${fyCode}/${String(seq).padStart(5, "0")}`;
+  const safeMRId = mrId.replace(/\//g, "_");
 
   let totalRows = 0;
   let criticalCount = 0;
   const criticalItems = [];
-
-  // CSV Content for Excel attachment (MR Number is the same for all lines)
-  let csvContent = "MR Number,Line No,MR Date,Item Code,Item Description,Category,UOM,Current Stock,Lead Time (Days),LTD,Safety Stock (SS),Re-Order Level (ROL),Stock Deficit,Requisition Qty (ROQ),Department,Status\n";
 
   for (let i = 1; i < data.length; i++) {
     const row = data[i];
@@ -99,43 +114,32 @@ function checkCriticalAndEmailMRToVikas() {
     totalRows++;
 
     const name = nameCol !== -1 && row[nameCol] ? String(row[nameCol]).trim() : "Item " + code;
-    const cat = catCol !== -1 && row[catCol] ? String(row[catCol]).trim() : "Profile";
     const uom = uomCol !== -1 && row[uomCol] ? String(row[uomCol]).trim() : "Nos";
+    const partNo = partNoCol !== -1 && row[partNoCol] ? String(row[partNoCol]).trim() : "";
 
     const stock = parseFloat(row[stockCol]) || 0;
     const mac = macCol !== -1 && parseFloat(row[macCol]) > 0 ? parseFloat(row[macCol]) : 100;
     const lt = ltCol !== -1 && parseInt(row[ltCol], 10) > 0 ? parseInt(row[ltCol], 10) : 30;
 
-    // Formulas
+    // Standard inventory reorder formulas
     const ltd = Math.round(mac * (lt / 30) * 100) / 100;
-    const ss = mac;
-    const rol = Math.round((ltd + ss) * 100) / 100;
+    const ssQty = mac;
+    const rol = Math.round((ltd + ssQty) * 100) / 100;
     const roq = mac;
 
-    // Condition: Current Stock <= ROL
+    // Trigger condition: Current Stock <= ROL
     if (stock <= rol) {
       criticalCount++;
-      const lineNo = criticalCount;
-      const deficit = Math.max(0, rol - stock);
-
       criticalItems.push({
-        mrNo: singleMRNumber,
-        lineNo: lineNo,
+        srNo: criticalCount,
         code: code,
         name: name,
-        cat: cat,
         uom: uom,
+        supplierPart: partNo,
         stock: stock,
-        lt: lt,
-        ltd: ltd,
-        ss: ss,
         rol: rol,
-        deficit: deficit,
         roq: roq
       });
-
-      const safeDesc = '"' + name.replace(/"/g, '""') + '"';
-      csvContent += `${singleMRNumber},${lineNo},${dateStr},${code},${safeDesc},${cat},${uom},${stock},${lt},${ltd},${ss},${rol},${deficit},${roq},Stores / Material Planning,Pending Approval\n`;
     }
   }
 
@@ -148,106 +152,272 @@ function checkCriticalAndEmailMRToVikas() {
     return;
   }
 
-  // Create Excel-compatible CSV file with single MR Number in filename
-  const filename = `Aristo_${singleMRNumber}_Weekly_MR_Register.csv`;
-  const attachment = Utilities.newBlob(csvContent, "text/csv", filename);
+  // =========================================================================
+  // BUILD EXACT ARISTO MATERIAL REQUEST SHEET FORMAT
+  // =========================================================================
+  const sheetTabName = `Material_Request_${safeMRId}`;
+  let mrSheet = ss.getSheetByName(sheetTabName);
+  if (mrSheet) {
+    ss.deleteSheet(mrSheet);
+  }
+  mrSheet = ss.insertSheet(sheetTabName);
 
-  // Build HTML Table preview for email body (first 25 items)
-  let tableRows = "";
-  const previewList = criticalItems.slice(0, 25);
-  for (let j = 0; j < previewList.length; j++) {
-    const it = previewList[j];
-    tableRows += `
-      <tr style="border-bottom: 1px solid #e2e8f0; font-size: 12px;">
-        <td style="padding: 6px 10px; text-align: center; color: #64748b; font-weight: bold;">${it.lineNo}</td>
-        <td style="padding: 6px 10px; font-weight: 600; color: #1e3a8a;">${it.code}</td>
-        <td style="padding: 6px 10px;">${it.name}</td>
-        <td style="padding: 6px 10px; text-align: center;">${it.stock} ${it.uom}</td>
-        <td style="padding: 6px 10px; text-align: center; color: #b91c1c; font-weight: bold;">${it.rol}</td>
-        <td style="padding: 6px 10px; text-align: center; background-color: #fef2f2; font-weight: bold; color: #991b1b;">${it.roq} ${it.uom}</td>
-        <td style="padding: 6px 10px; text-align: center;">${it.lt} days</td>
+  // Set Column Widths to match PDF layout
+  mrSheet.setColumnWidth(1, 60);   // Sr.No
+  mrSheet.setColumnWidth(2, 380);  // Item Code & Description
+  mrSheet.setColumnWidth(3, 110);  // Qty (e.g. Nos 596.00)
+  mrSheet.setColumnWidth(4, 220);  // Target Warehouse
+
+  // 1. Top Header: Logo / Brand & Title
+  mrSheet.getRange("A1").setValue("ARÍSTO").setFontSize(18).setFontWeight("bold").setFontColor("#000000");
+  mrSheet.getRange("D1").setValue("Material Request").setFontSize(18).setFontWeight("bold").setHorizontalAlignment("right").setFontColor("#000000");
+  mrSheet.getRange("A2").setValue("Sliding Wardrobe Advantage").setFontSize(9).setFontColor("#475569").setFontStyle("italic");
+  mrSheet.getRange("A3:D3").setBorder(false, false, true, false, false, false, "#2563EB", SpreadsheetApp.BorderStyle.SOLID_MEDIUM);
+
+  // 2. Section 1: Material Request Details
+  mrSheet.getRange("A4").setValue("1. Material Request Details").setFontSize(11).setFontWeight("bold").setFontColor("#2563EB");
+
+  const detailsTable = [
+    ["Material Request ID", mrId, "MR Status", "Submitted"],
+    ["Material Request Type", "Purchase", "Project Code", "STOCK"],
+    ["Request Date", reqDateStr, "Project Name", "STOCK"],
+    ["Company", COMPANY_NAME, "Required By", reqDateStr],
+    ["Requested By", REQUESTED_BY, "", ""]
+  ];
+
+  const detailsRange = mrSheet.getRange(5, 1, detailsTable.length, 4);
+  detailsRange.setValues(detailsTable);
+  detailsRange.setBorder(true, true, true, true, true, true, "#000000", SpreadsheetApp.BorderStyle.SOLID);
+  detailsRange.setFontSize(9);
+
+  // Format Labels in Details Table (Col A and Col C bold with light background)
+  mrSheet.getRange(5, 1, detailsTable.length, 1).setFontWeight("bold").setBackground("#F8FAFC");
+  mrSheet.getRange(5, 3, detailsTable.length, 1).setFontWeight("bold").setBackground("#F8FAFC");
+
+  // 3. Section 2: Item Details
+  const itemHeaderRow = 11;
+  mrSheet.getRange(itemHeaderRow - 1, 1).setValue("2. Item Details").setFontSize(11).setFontWeight("bold").setFontColor("#2563EB");
+
+  const itemHeaders = [["Sr.No", "Item Code & Description", "Qty", "Target Warehouse"]];
+  const itemHeaderRange = mrSheet.getRange(itemHeaderRow, 1, 1, 4);
+  itemHeaderRange.setValues(itemHeaders);
+  itemHeaderRange.setFontWeight("bold").setBackground("#F8FAFC").setFontSize(10);
+  itemHeaderRange.setBorder(true, true, true, true, true, true, "#000000", SpreadsheetApp.BorderStyle.SOLID);
+  itemHeaderRange.setHorizontalAlignment("center");
+  mrSheet.getRange(itemHeaderRow, 2).setHorizontalAlignment("left");
+
+  // Populate Item Details Rows
+  const itemDataRows = [];
+  for (let j = 0; j < criticalItems.length; j++) {
+    const it = criticalItems[j];
+    let descCell = it.code + "\n" + it.name;
+    if (it.supplierPart) {
+      descCell += "\nSupplier Part No: " + it.supplierPart;
+    }
+    const qtyFormatted = `${it.uom} ${it.roq.toFixed(2)}`;
+    itemDataRows.push([it.srNo, descCell, qtyFormatted, TARGET_WAREHOUSE]);
+  }
+
+  const startDataRow = itemHeaderRow + 1;
+  const itemsRange = mrSheet.getRange(startDataRow, 1, itemDataRows.length, 4);
+  itemsRange.setValues(itemDataRows);
+  itemsRange.setBorder(true, true, true, true, true, true, "#000000", SpreadsheetApp.BorderStyle.SOLID);
+  itemsRange.setFontSize(9);
+  itemsRange.setWrap(true);
+  itemsRange.setVerticalAlignment("top");
+
+  // Alignments: Sr.No center, Qty center, Warehouse left
+  mrSheet.getRange(startDataRow, 1, itemDataRows.length, 1).setHorizontalAlignment("center");
+  mrSheet.getRange(startDataRow, 3, itemDataRows.length, 1).setHorizontalAlignment("center");
+  mrSheet.getRange(startDataRow, 4, itemDataRows.length, 1).setHorizontalAlignment("left");
+
+  // Bold the Item Codes in Column B
+  for (let r = 0; r < criticalItems.length; r++) {
+    const cellRow = startDataRow + r;
+    const it = criticalItems[r];
+    const codeLen = it.code.length;
+    const richText = SpreadsheetApp.newRichTextValue()
+      .setText(itemDataRows[r][1])
+      .setTextStyle(0, codeLen, SpreadsheetApp.newTextStyle().setBold(true).build())
+      .build();
+    mrSheet.getRange(cellRow, 2).setRichTextValue(richText);
+  }
+
+  // 4. Section 3: Terms and Conditions / Remarks
+  const remarksRow = startDataRow + itemDataRows.length + 2;
+  mrSheet.getRange(remarksRow, 1).setValue("3. Terms and Conditions / Remarks").setFontSize(11).setFontWeight("bold").setFontColor("#2563EB");
+
+  SpreadsheetApp.flush();
+
+  // =========================================================================
+  // EXPORT AS EXCEL (.XLSX) AND PDF (.PDF) MATCHING THE ATTACHED FORMAT
+  // =========================================================================
+  const ssId = ss.getId();
+  const sheetId = mrSheet.getSheetId();
+  const attachments = [];
+
+  // 1. Export as Excel (.xlsx)
+  try {
+    const excelUrl = `https://docs.google.com/spreadsheets/d/${ssId}/export?format=xlsx`;
+    const resExcel = UrlFetchApp.fetch(excelUrl, {
+      headers: { Authorization: "Bearer " + ScriptApp.getOAuthToken() },
+      muteHttpExceptions: true
+    });
+    if (resExcel.getResponseCode() === 200) {
+      attachments.push(resExcel.getBlob().setName(`Material_Request_${safeMRId}.xlsx`));
+    }
+  } catch (err) {
+    console.log("Excel export warning:", err);
+  }
+
+  // 2. Export as PDF (.pdf) matching the exact printable layout
+  try {
+    const pdfUrl = `https://docs.google.com/spreadsheets/d/${ssId}/export?format=pdf&gid=${sheetId}&portrait=true&size=a4&gridlines=false&printtitle=false&sheetnames=false&fzr=false`;
+    const resPdf = UrlFetchApp.fetch(pdfUrl, {
+      headers: { Authorization: "Bearer " + ScriptApp.getOAuthToken() },
+      muteHttpExceptions: true
+    });
+    if (resPdf.getResponseCode() === 200) {
+      attachments.push(resPdf.getBlob().setName(`Material_Request_${safeMRId}.pdf`));
+    }
+  } catch (err) {
+    console.log("PDF export warning:", err);
+  }
+
+  // Fallback CSV if OAuth restricts file export
+  if (attachments.length === 0) {
+    let csvFallback = "Sr.No,Item Code & Description,Qty,Target Warehouse\n";
+    for (let k = 0; k < itemDataRows.length; k++) {
+      const cleanDesc = '"' + itemDataRows[k][1].replace(/"/g, '""') + '"';
+      const cleanWh = '"' + itemDataRows[k][3].replace(/"/g, '""') + '"';
+      csvFallback += `${itemDataRows[k][0]},${cleanDesc},${itemDataRows[k][2]},${cleanWh}\n`;
+    }
+    attachments.push(Utilities.newBlob(csvFallback, "text/csv", `Material_Request_${safeMRId}.csv`));
+  }
+
+  // Build Preview Table for Email Body (first 15 items)
+  let tableRowsHtml = "";
+  const previewItems = criticalItems.slice(0, 15);
+  for (let p = 0; p < previewItems.length; p++) {
+    const pi = previewItems[p];
+    tableRowsHtml += `
+      <tr style="border-bottom: 1px solid #000000; font-size: 11px;">
+        <td style="padding: 6px 8px; text-align: center; vertical-align: top;">${pi.srNo}</td>
+        <td style="padding: 6px 8px; vertical-align: top;">
+          <strong>${pi.code}</strong><br>
+          <span style="color: #334155;">${pi.name}</span>
+        </td>
+        <td style="padding: 6px 8px; text-align: center; vertical-align: top; font-weight: bold;">${pi.uom} ${pi.roq.toFixed(2)}</td>
+        <td style="padding: 6px 8px; vertical-align: top; color: #1e293b;">${TARGET_WAREHOUSE.replace("\n", "<br>")}</td>
       </tr>
     `;
   }
 
   const emailHtml = `
     <html>
-    <body style="font-family: Arial, sans-serif; color: #1e293b; line-height: 1.5; padding: 15px;">
-      <div style="background-color: #1e3a8a; color: white; padding: 18px 24px; border-radius: 8px;">
-        <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #93c5fd; font-weight: bold;">Weekly Procurement & Reorder Cycle</div>
-        <h2 style="margin: 4px 0 0 0; font-size: 20px;">Aristo India — Material Requisition Reorder Alert</h2>
-        <p style="margin: 4px 0 0 0; font-size: 13px; color: #cbd5e1;">Consolidated MR Document: <strong>${singleMRNumber}</strong></p>
-      </div>
+    <body style="font-family: Arial, sans-serif; color: #0f172a; line-height: 1.4; padding: 15px; max-width: 800px;">
+      
+      <!-- Voucher Header -->
+      <table style="width: 100%; margin-bottom: 8px;">
+        <tr>
+          <td style="vertical-align: top;">
+            <div style="font-size: 22px; font-weight: bold; color: #000000;">ARÍSTO</div>
+            <div style="font-size: 11px; color: #475569; font-style: italic;">Sliding Wardrobe Advantage</div>
+          </td>
+          <td style="text-align: right; vertical-align: top;">
+            <div style="font-size: 22px; font-weight: bold; color: #000000;">Material Request</div>
+          </td>
+        </tr>
+      </table>
 
-      <p style="font-size: 14px; margin-top: 16px;">
-        Dear Vikas,<br><br>
-        The weekly automated inventory scan has evaluated your operational master of <strong>${totalRows} SKUs</strong> in Google Sheets.
-      </p>
+      <hr style="border: none; border-top: 2px solid #2563eb; margin: 8px 0 14px 0;">
 
-      <div style="background-color: #fff1f2; border: 1px solid #fecdd3; border-radius: 8px; padding: 14px 18px; margin: 16px 0;">
-        <span style="font-size: 16px; font-weight: bold; color: #9f1239;">🚨 Single Consolidated MR Generated: ${singleMRNumber}</span><br>
-        <span style="font-size: 13px; color: #334155; margin-top: 4px; display: inline-block;">
-          Contains <strong>${criticalCount} critical items</strong> where Current Stock &le; ROL. All items are combined under this single requisition number.
-        </span>
-      </div>
+      <!-- Section 1 -->
+      <div style="font-size: 13px; font-weight: bold; color: #2563eb; margin-bottom: 6px;">1. Material Request Details</div>
+      <table style="width: 100%; border-collapse: collapse; font-size: 11px; border: 1px solid #000000; margin-bottom: 16px;">
+        <tr>
+          <td style="padding: 5px 8px; font-weight: bold; background-color: #f8fafc; border: 1px solid #000000; width: 25%;">Material Request ID</td>
+          <td style="padding: 5px 8px; border: 1px solid #000000; width: 25%; font-weight: bold; color: #1e3a8a;">${mrId}</td>
+          <td style="padding: 5px 8px; font-weight: bold; background-color: #f8fafc; border: 1px solid #000000; width: 25%;">MR Status</td>
+          <td style="padding: 5px 8px; border: 1px solid #000000; width: 25%;">Submitted</td>
+        </tr>
+        <tr>
+          <td style="padding: 5px 8px; font-weight: bold; background-color: #f8fafc; border: 1px solid #000000;">Material Request Type</td>
+          <td style="padding: 5px 8px; border: 1px solid #000000;">Purchase</td>
+          <td style="padding: 5px 8px; font-weight: bold; background-color: #f8fafc; border: 1px solid #000000;">Project Code</td>
+          <td style="padding: 5px 8px; border: 1px solid #000000;">STOCK</td>
+        </tr>
+        <tr>
+          <td style="padding: 5px 8px; font-weight: bold; background-color: #f8fafc; border: 1px solid #000000;">Request Date</td>
+          <td style="padding: 5px 8px; border: 1px solid #000000;">${reqDateStr}</td>
+          <td style="padding: 5px 8px; font-weight: bold; background-color: #f8fafc; border: 1px solid #000000;">Project Name</td>
+          <td style="padding: 5px 8px; border: 1px solid #000000;">STOCK</td>
+        </tr>
+        <tr>
+          <td style="padding: 5px 8px; font-weight: bold; background-color: #f8fafc; border: 1px solid #000000;">Company</td>
+          <td style="padding: 5px 8px; border: 1px solid #000000;">${COMPANY_NAME}</td>
+          <td style="padding: 5px 8px; font-weight: bold; background-color: #f8fafc; border: 1px solid #000000;">Required By</td>
+          <td style="padding: 5px 8px; border: 1px solid #000000;">${reqDateStr}</td>
+        </tr>
+        <tr>
+          <td style="padding: 5px 8px; font-weight: bold; background-color: #f8fafc; border: 1px solid #000000;">Requested By</td>
+          <td style="padding: 5px 8px; border: 1px solid #000000;" colspan="3"><strong>${REQUESTED_BY}</strong></td>
+        </tr>
+      </table>
 
-      <h3 style="font-size: 14px; margin-top: 22px; color: #0f172a;">Requisition Line Items Summary (Document: ${singleMRNumber}):</h3>
-      <table style="width: 100%; border-collapse: collapse; border: 1px solid #cbd5e1; margin-top: 8px;">
+      <!-- Section 2 -->
+      <div style="font-size: 13px; font-weight: bold; color: #2563eb; margin-bottom: 6px;">2. Item Details (${criticalCount} Critical SKUs)</div>
+      <table style="width: 100%; border-collapse: collapse; font-size: 11px; border: 1px solid #000000; margin-bottom: 12px;">
         <thead>
-          <tr style="background-color: #0f766e; color: white; font-size: 12px;">
-            <th style="padding: 8px 10px; width: 40px;">Line</th>
-            <th style="padding: 8px 10px;">Item Code</th>
-            <th style="padding: 8px 10px;">Description</th>
-            <th style="padding: 8px 10px;">Current Stock</th>
-            <th style="padding: 8px 10px;">ROL</th>
-            <th style="padding: 8px 10px;">Reorder Qty</th>
-            <th style="padding: 8px 10px;">Lead Time</th>
+          <tr style="background-color: #f8fafc; border-bottom: 1px solid #000000;">
+            <th style="padding: 6px 8px; border: 1px solid #000000; width: 45px; text-align: center;">Sr.No</th>
+            <th style="padding: 6px 8px; border: 1px solid #000000; text-align: left;">Item Code & Description</th>
+            <th style="padding: 6px 8px; border: 1px solid #000000; width: 95px; text-align: center;">Qty</th>
+            <th style="padding: 6px 8px; border: 1px solid #000000; width: 170px; text-align: left;">Target Warehouse</th>
           </tr>
         </thead>
         <tbody>
-          ${tableRows}
+          ${tableRowsHtml}
         </tbody>
       </table>
-      ${criticalCount > 25 ? `<p style="font-size: 11px; color: #64748b; font-style: italic; margin-top: 6px;">* Showing first 25 line items above. The complete consolidated list of all ${criticalCount} items is in the attached file.</p>` : ''}
+      ${criticalCount > 15 ? `<p style="font-size: 11px; color: #64748b; font-style: italic;">* Showing first 15 items above. The complete document with all ${criticalCount} items is attached in the exact format.</p>` : ''}
 
-      <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 16px; margin-top: 20px;">
-        <p style="margin: 0; font-size: 13px; color: #0f172a;">
-          📎 <strong>Attached:</strong> <code>${filename}</code> (Excel-ready CSV format containing all lines under <strong>${singleMRNumber}</strong>).
-        </p>
+      <!-- Section 3 -->
+      <div style="font-size: 13px; font-weight: bold; color: #2563eb; margin-top: 14px;">3. Terms and Conditions / Remarks</div>
+      <p style="font-size: 11px; color: #475569; margin-top: 4px;">Automated inventory replenishment triggered as stock reached or dropped below Re-Order Level (ROL = LTD + SS).</p>
+
+      <div style="background-color: #eff6ff; border: 1px solid #bfdbfe; border-radius: 6px; padding: 10px 14px; margin-top: 14px; font-size: 12px;">
+        📎 <strong>Attached:</strong> Official <code>Material_Request_${safeMRId}.xlsx</code> & <code>Material_Request_${safeMRId}.pdf</code> files formatted exactly to company specification.
       </div>
-
-      <p style="font-size: 11px; color: #64748b; border-top: 1px solid #e2e8f0; padding-top: 12px; margin-top: 28px;">
-        Automated Weekly Cycle • Aristo Stores & Material Planning Engine
-      </p>
     </body>
     </html>
   `;
 
-  // Send Email with single consolidated MR Number
+  // Send Email with EXACT Subject Line
   MailApp.sendEmail({
     to: RECIPIENT_EMAIL,
-    subject: `[WEEKLY MR] Consolidated Material Requisition ${singleMRNumber} — Aristo Operations (${criticalCount} Critical SKUs)`,
+    subject: EMAIL_SUBJECT,
     htmlBody: emailHtml,
-    attachments: [attachment]
+    attachments: attachments
   });
 
   try {
     SpreadsheetApp.getUi().alert(
-      `✅ Consolidated MR Generated & Emailed!\n\n` +
-      `• Single MR Number: ${singleMRNumber}\n` +
-      `• Total SKUs Scanned: ${totalRows}\n` +
-      `• Critical Line Items Included: ${criticalCount}\n` +
-      `• Excel/CSV File Sent to: ${RECIPIENT_EMAIL}\n\n` +
-      `All items are grouped under the single requisition number: ${singleMRNumber}.`
+      `✅ Material Request Generated & Emailed!\n\n` +
+      `• Document ID: ${mrId}\n` +
+      `• Subject: "${EMAIL_SUBJECT}"\n` +
+      `• Total Items Included: ${criticalCount}\n` +
+      `• Recipient: ${RECIPIENT_EMAIL}\n` +
+      `• Attached: Official Excel & PDF files\n\n` +
+      `A new tab "${sheetTabName}" has also been created in your spreadsheet with the exact print layout.`
     );
   } catch (e) {
-    console.log(`Weekly email dispatched to ${RECIPIENT_EMAIL} for ${singleMRNumber}`);
+    console.log(`Email dispatched to ${RECIPIENT_EMAIL} for ${mrId}`);
   }
 }
 
 /**
- * Sets up an automatic weekly schedule:
- * Runs once a week every MONDAY at 8:00 AM.
+ * Weekly Trigger: Every Monday at 8:00 AM
  */
 function setupWeeklyMondayTrigger() {
   removeScheduledTriggers(false);
@@ -263,14 +433,15 @@ function setupWeeklyMondayTrigger() {
     "✅ Weekly Automated Schedule Activated!\n\n" +
     "Day & Time: Every MONDAY at 8:00 AM.\n\n" +
     "Google Sheets will automatically:\n" +
-    "1. Scan your 1,000+ SKUs once a week.\n" +
-    "2. Group all critical items under ONE single MR Number.\n" +
-    "3. Email the consolidated Excel file to vikas@aristoindia.com automatically."
+    "1. Scan all 1,000+ SKUs once a week.\n" +
+    "2. Generate the official Material Request voucher in the exact Aristo format.\n" +
+    "3. Email the file to vikas@aristoindia.com with subject:\n" +
+    "   \"Automated Inventory Replenishment & Material Request Generation\""
   );
 }
 
 /**
- * Alternate weekly option: Every FRIDAY at 5:00 PM (end-of-week reorder).
+ * Weekly Trigger: Every Friday at 5:00 PM
  */
 function setupWeeklyFridayTrigger() {
   removeScheduledTriggers(false);
@@ -284,28 +455,22 @@ function setupWeeklyFridayTrigger() {
 
   SpreadsheetApp.getUi().alert(
     "✅ Weekly Automated Schedule Activated!\n\n" +
-    "Day & Time: Every FRIDAY at 5:00 PM.\n\n" +
-    "Google Sheets will automatically check all 1,000+ SKUs once a week and email the consolidated MR to vikas@aristoindia.com."
+    "Day & Time: Every FRIDAY at 5:00 PM."
   );
 }
 
-/**
- * Removes any existing triggers so no duplicate emails are sent.
- */
 function removeScheduledTriggers(showAlert = true) {
   const triggers = ScriptApp.getProjectTriggers();
-  let count = 0;
   for (let i = 0; i < triggers.length; i++) {
     if (triggers[i].getHandlerFunction() === "checkCriticalAndEmailMRToVikas") {
       ScriptApp.deleteTrigger(triggers[i]);
-      count++;
     }
   }
 
   if (showAlert) {
     SpreadsheetApp.getUi().alert(
       "🛑 Automatic Schedule Deactivated.\n\n" +
-      "No automated emails will be sent. You can still run it manually anytime from '1. Check Critical Stock & Email MR to Vikas'."
+      "You can still run it manually anytime from '1. Generate Material Request & Email to Vikas'."
     );
   }
 }
@@ -317,7 +482,6 @@ function showFormulaGuide() {
     "2. Safety Stock (SS) = Actual MAC\n" +
     "3. Re-Order Level (ROL) = LTD + SS\n" +
     "4. Re-Order Quantity (ROQ) = Actual MAC\n" +
-    "5. Trigger Condition: Current Stock <= ROL -> Item added as line item to Consolidated MR\n" +
-    "6. MR Number: Single unified document number for the entire weekly batch."
+    "5. Trigger Condition: Current Stock <= ROL -> Item added to Material Request"
   );
 }

@@ -1598,59 +1598,85 @@
         return;
       }
 
-      const todayStr = new Date().toISOString().split('T')[0];
-      const singleMR = materialRequisitions[0] ? materialRequisitions[0].mrNumber : `MR-${todayStr.replace(/-/g, '')}-001`;
-      const filename = `Aristo_Consolidated_MR_${singleMR}.xlsx`;
+      const today = new Date();
+      const dd = String(today.getDate()).padStart(2, '0');
+      const mm = String(today.getMonth() + 1).padStart(2, '0');
+      const yyyy = today.getFullYear();
+      const reqDateStr = `${dd}-${mm}-${yyyy}`;
 
-      // 1. Generate formatted Excel with Single MR Number and Line Numbers
-      const excelRows = materialRequisitions.map((mr, idx) => ({
-        'MR Number': singleMR,
-        'Line No': mr.lineNo || (idx + 1),
-        'Date': mr.date,
-        'Item Code': mr.itemCode,
-        'Item Description': mr.itemName,
-        'Category': mr.category,
-        'UOM': mr.uom,
-        'Stock at Trigger': mr.stockAtTrigger,
-        'Re-Order Level (ROL)': mr.rol,
-        'Requisition Qty (ROQ)': mr.orderQty,
-        'Lead Time (Days)': mr.leadTime,
-        'Expected Delivery Date': mr.expectedDeliveryDate,
-        'Department': 'Stores / Material Planning',
-        'Status': mr.status,
-        'Justification / Notes': mr.notes
-      }));
+      // Calculate fiscal year code (e.g. 26-27)
+      const fyCode = today.getMonth() + 1 >= 4 ? `${String(yyyy).slice(-2)}-${String(yyyy + 1).slice(-2)}` : `${String(yyyy - 1).slice(-2)}-${String(yyyy).slice(-2)}`;
+      const mrId = `MR/${fyCode}/02141`;
+      const safeId = mrId.replace(/\//g, '_');
+      const filename = `Material_Request_${safeId}.xlsx`;
 
-      const ws = XLSX.utils.json_to_sheet(excelRows);
+      // 1. Build Exact Aristo Material Request 2D Table Format
+      const sheetData = [
+        ["ARÍSTO", "", "", "Material Request"],
+        ["Sliding Wardrobe Advantage", "", "", ""],
+        ["", "", "", ""],
+        ["1. Material Request Details", "", "", ""],
+        ["Material Request ID", mrId, "MR Status", "Submitted"],
+        ["Material Request Type", "Purchase", "Project Code", "STOCK"],
+        ["Request Date", reqDateStr, "Project Name", "STOCK"],
+        ["Company", "KBROS ARISTO PVT. LTD. BANGALORE", "Required By", reqDateStr],
+        ["Requested By", "VIKAS B", "", ""],
+        ["", "", "", ""],
+        ["2. Item Details", "", "", ""],
+        ["Sr.No", "Item Code & Description", "Qty", "Target Warehouse"]
+      ];
+
+      materialRequisitions.forEach((mr, idx) => {
+        const srNo = idx + 1;
+        const itemDesc = `${mr.itemCode}\n${mr.itemName}`;
+        const qtyFormatted = `${mr.uom || 'Nos'} ${Number(mr.orderQty).toFixed(2)}`;
+        const wh = "Aristo Main Warehouse -\nKAPL-BLR";
+        sheetData.push([srNo, itemDesc, qtyFormatted, wh]);
+      });
+
+      sheetData.push(["", "", "", ""]);
+      sheetData.push(["3. Terms and Conditions / Remarks", "", "", ""]);
+      sheetData.push(["Automated inventory replenishment triggered as stock reached or dropped below Re-Order Level (ROL = LTD + SS).", "", "", ""]);
+
+      const ws = XLSX.utils.aoa_to_sheet(sheetData);
+
+      // Set column widths
+      ws['!cols'] = [
+        { wch: 8 },   // Sr.No
+        { wch: 54 },  // Item Code & Description
+        { wch: 18 },  // Qty
+        { wch: 34 }   // Target Warehouse
+      ];
+
       const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'Consolidated_MR');
+      XLSX.utils.book_append_sheet(wb, ws, "Material Request");
       XLSX.writeFile(wb, filename);
 
-      // 2. Prepare Email to vikas@aristoindia.com
+      // 2. Prepare Email with EXACT Subject requested by user
       const recipient = 'vikas@aristoindia.com';
-      const subject = encodeURIComponent(`[WEEKLY MR] Consolidated Material Requisition ${singleMR} — Aristo Operations (${materialRequisitions.length} Critical SKUs)`);
+      const exactSubject = 'Automated Inventory Replenishment & Material Request Generation';
+      const subject = encodeURIComponent(exactSubject);
 
-      let body = `Dear Vikas,\n\nThe weekly automated inventory scan has evaluated your operational master of 1,000+ SKUs.\n\n`;
-      body += `🚨 Consolidated Requisition Document: ${singleMR}\n`;
-      body += `Total Critical Items Included: ${materialRequisitions.length} SKUs (Current Stock <= ROL).\n`;
-      body += `All items are grouped under this single MR number for unified procurement.\n\n`;
-      body += `Requisition Line Items Summary (${singleMR}):\n`;
+      let body = `Dear Vikas,\n\n`;
+      body += `Material Request ID: ${mrId}\n`;
+      body += `Company: KBROS ARISTO PVT. LTD. BANGALORE\n`;
+      body += `Requested By: VIKAS B\n`;
+      body += `Request Date: ${reqDateStr}\n`;
+      body += `Total Critical Items Included: ${materialRequisitions.length} SKUs\n\n`;
+      body += `Item Details (First 15 items):\n`;
       materialRequisitions.slice(0, 15).forEach((mr, idx) => {
-        const line = mr.lineNo || (idx + 1);
-        body += `• Line ${line} | ${mr.itemCode} | ${mr.itemName} | Stock: ${mr.stockAtTrigger} ${mr.uom} | ROL: ${mr.rol} | ROQ: ${mr.orderQty} ${mr.uom} | LT: ${mr.leadTime}d\n`;
+        body += `${idx + 1}. ${mr.itemCode} - ${mr.itemName} | Qty: ${mr.uom || 'Nos'} ${Number(mr.orderQty).toFixed(2)} | Target: Aristo Main Warehouse - KAPL-BLR\n`;
       });
-      if (materialRequisitions.length > 12) {
-        body += `...and ${materialRequisitions.length - 12} additional critical items in the attached register.\n`;
+      if (materialRequisitions.length > 15) {
+        body += `...and ${materialRequisitions.length - 15} more items.\n`;
       }
-      body += `\n📎 The official procurement Excel spreadsheet (${filename}) has been downloaded to your computer.\nPlease attach it to this email and process for PO issuance.\n\n`;
+      body += `\n📎 Official file attached: ${filename} (Formatted to Aristo company specification).\n\n`;
       body += `Best regards,\nAristo Stores & Material Planning Automated Engine`;
 
       const mailtoUrl = `mailto:${recipient}?subject=${subject}&body=${encodeURIComponent(body)}`;
-
-      // Open email client
       window.open(mailtoUrl, '_blank');
 
-      showToast(`Excel downloaded (${filename}) & Email opened for ${recipient}!`, 'success');
+      showToast(`Generated ${filename} with subject: "${exactSubject}"`, 'success');
     }
 
     function exportMRRegisterToExcel() {

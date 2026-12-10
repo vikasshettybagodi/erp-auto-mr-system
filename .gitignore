@@ -9,3 +9,5 @@ Desktop.ini
 
 # Temporary log files
 *.log
+
+.vercel

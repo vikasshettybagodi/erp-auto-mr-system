@@ -9,7 +9,7 @@
  * 5. Refresh your Google Sheet. You will now see a new menu: "⚡ Aristo Auto Reorder"!
  */
 
-const RECIPIENT_EMAIL = "vikas@aristoindia.com";
+const RECIPIENT_EMAIL = "vikas@aristo-india.com";
 
 // Creates custom menu in Google Sheets on open
 function onOpen() {
@@ -24,7 +24,7 @@ function onOpen() {
 
 /**
  * Scans all 1,000+ SKUs in the active sheet, identifies items where Current Stock <= ROL,
- * creates the Material Requisition Register, and emails it to vikas@aristoindia.com.
+ * creates the Material Requisition Register, and emails it to vikas@aristo-india.com.
  */
 function checkCriticalAndEmailMRToVikas() {
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
@@ -223,7 +223,7 @@ function setupDailyAutomatedTrigger() {
   SpreadsheetApp.getUi().alert(
     "✅ Daily Schedule Activated!\n\n" +
     "Google Sheets will now automatically check your 1,000+ SKUs every morning at 8:00 AM.\n" +
-    "If any SKU is at or below ROL, the MR Excel file will be automatically emailed to vikas@aristoindia.com."
+    "If any SKU is at or below ROL, the MR Excel file will be automatically emailed to vikas@aristo-india.com."
   );
 }
 

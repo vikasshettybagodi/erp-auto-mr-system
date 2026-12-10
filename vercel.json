@@ -1,5 +1,12 @@
 {
   "version": 2,
-  "name": "erp-auto-mr-system",
-  "cleanUrls": true
+  "cleanUrls": true,
+  "rewrites": [
+    { "source": "/production", "destination": "/index.html?dept=production" },
+    { "source": "/stores", "destination": "/index.html?dept=stores" },
+    { "source": "/warehouse", "destination": "/index.html?dept=warehouse" },
+    { "source": "/procurement", "destination": "/index.html?dept=purchase" },
+    { "source": "/purchase", "destination": "/index.html?dept=purchase" },
+    { "source": "/admin", "destination": "/index.html?dept=management" }
+  ]
 }
